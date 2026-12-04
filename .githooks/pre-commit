@@ -1,0 +1,47 @@
+#!/bin/sh
+# Refuses staged files over 1 MB or with a blocked extension (plan section 4).
+# Switch on once per clone:  git config core.hooksPath .githooks
+# One file is allowed through: the finished model the body loads by default.
+
+max_bytes=1048576
+blocked='glb gltf blend blend1 fbx obj ply onnx bin safetensors pt pth ckpt npz wav mp3 zip'
+allowed='app/public/model/machine-spirit.glb'
+max_allowed_bytes=8388608
+
+status=0
+git diff --cached --name-only --diff-filter=ACMR -z | tr '\0' '\n' > "${TMPDIR:-/tmp}/ms-precommit.$$"
+while IFS= read -r path; do
+  [ -z "$path" ] && continue
+  if [ "$path" = "$allowed" ]; then
+    size=$(git cat-file -s ":$path" 2>/dev/null || echo 0)
+    if [ "$size" -gt "$max_allowed_bytes" ]; then
+      echo "pre-commit: refused '$path': $size bytes is over the 8 MB limit for the model." >&2
+      status=1
+    fi
+    continue
+  fi
+  name=$(basename -- "$path")
+  ext=$(printf '%s' "${name##*.}" | tr 'A-Z' 'a-z')
+  if [ "$ext" != "$name" ]; then
+    for b in $blocked; do
+      if [ "$ext" = "$b" ]; then
+        echo "pre-commit: refused '$path': .$ext files stay out of git (put them under assets/)." >&2
+        status=1
+      fi
+    done
+  fi
+  case "$name" in
+    .env*) echo "pre-commit: refused '$path': .env files may hold secrets." >&2; status=1 ;;
+  esac
+  size=$(git cat-file -s ":$path" 2>/dev/null || echo 0)
+  if [ "$size" -gt "$max_bytes" ]; then
+    echo "pre-commit: refused '$path': $size bytes is over the 1 MB limit." >&2
+    status=1
+  fi
+done < "${TMPDIR:-/tmp}/ms-precommit.$$"
+rm -f "${TMPDIR:-/tmp}/ms-precommit.$$"
+
+if [ "$status" -ne 0 ]; then
+  echo "pre-commit: nothing was committed. Unstage the files above (git restore --staged <file>)." >&2
+fi
+exit $status

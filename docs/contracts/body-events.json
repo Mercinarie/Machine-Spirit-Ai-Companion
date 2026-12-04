@@ -1,0 +1,42 @@
+[
+  {
+    "type": "show",
+    "announcement": {
+      "id": "6f1c2a4e-8b3d-4c7a-9e21-3f5d7b9a1c04",
+      "source": "say",
+      "mood": "needs-you",
+      "text": "Your decision is required: pick the voice sample.",
+      "item": 71,
+      "detail": "Item 71: Pick the companion's voice\nNeeded: listen to the three samples and name one.",
+      "created_ms": 1796351832527
+    },
+    "hold_ms": 10000
+  },
+  { "type": "speak_start" },
+  { "type": "level", "rms": 0.37 },
+  { "type": "speak_end" },
+  { "type": "listening", "on": true },
+  { "type": "heard", "text": "Start the bake on the eye", "final": false },
+  {
+    "type": "history",
+    "items": [
+      {
+        "id": "a3d9e8f7-1b2c-4d5e-8f90-1a2b3c4d5e6f",
+        "source": "watcher",
+        "mood": "failed",
+        "text": "Lane C tests has failed. The rite must be repeated.",
+        "dispatch": "ctx_000000000002",
+        "created_ms": 1796351700000
+      },
+      {
+        "id": "b4e0f9a8-2c3d-4e6f-9a01-2b3c4d5e6f70",
+        "source": "roundup",
+        "mood": "info",
+        "text": "While you were in battle: 2 jobs finished, 1 needs your decision.",
+        "created_ms": 1796351750000
+      }
+    ]
+  },
+  { "type": "hide" },
+  { "type": "side", "side": "left" }
+]

@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+# models, audio and caches live in ../assets/ (git-ignored by the root .gitignore from Lane 0);
+# keep any stray copies out of voice/ too
+*.onnx
+*.bin
+*.wav
+*.mp3
+*.npy
+*.npz
+*.tar.bz2

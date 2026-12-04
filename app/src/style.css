@@ -1,0 +1,226 @@
+/* The body window: everything outside the character and the caption box is see-through.
+   No inline styles anywhere (the CSP is style-src 'self'); JS sets CSSOM properties only. */
+
+:root {
+  --slate-bg: rgb(8, 16, 18);
+  --slate-bg-2: rgb(14, 26, 29);
+  --brass: #b4925a;
+  --brass-dim: #6f5a37;
+  --cyan: #8ef0ff;
+  --cyan-dim: #5fb6c4;
+  --cyan-faint: rgba(142, 240, 255, 0.14);
+  --amber: #ffb04a;
+  --green: #9cf2a0;
+  --red: #ff7a6b;
+  /* Where the caption box starts on the character, in model heights above the bust's
+     cut-off base (0 = the cut, 1 = top of the hood). The camera is framed so this height
+     sits on the box's top edge. Raise it to cover more of the robe; keep it at least
+     0.04 so the cut never shows when the head tilts. The skull emblem ends at 0.10. */
+  --slate-top-at: 0.05;
+  /* Eye glow strength: the emissive core, the halo's size and strength and the light
+     spilling onto the mask and hood all scale with it. 1 = soft; 1.6 = default; 2.5 =
+     very bright. Voice level and listening brighten it further on top. */
+  --eye-glow: 1.6;
+  --slate-height: 168px;
+  --slate-side: 12px;
+  --slate-bottom: 8px;
+  --mono: "Cascadia Mono", "Consolas", ui-monospace, monospace;
+  --text: "Segoe UI", system-ui, sans-serif;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  user-select: none;
+}
+
+#app {
+  position: fixed;
+  inset: 0;
+}
+
+.stage {
+  position: absolute;
+  inset: 0;
+  will-change: transform, opacity;
+}
+
+.canvas-host,
+.canvas-host canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+
+/* --- The data slate ------------------------------------------------------------------ */
+
+.slate {
+  position: absolute;
+  left: var(--slate-side);
+  right: var(--slate-side);
+  /* The top edge is fixed in the window (the camera is framed from it, see
+     --slate-top-at); the box grows down with its content and scrolls after that. */
+  top: calc(100% - var(--slate-bottom) - var(--slate-height));
+  max-height: var(--slate-height);
+  min-height: 96px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px 9px;
+  color: var(--cyan);
+  font: 13px/1.38 var(--text);
+  background:
+    repeating-linear-gradient(0deg, rgba(142, 240, 255, 0.025) 0 1px, transparent 1px 3px),
+    linear-gradient(180deg, var(--slate-bg-2), var(--slate-bg));
+  border: 1px solid var(--brass);
+  border-radius: 3px;
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.6),
+    inset 0 0 18px rgba(80, 220, 255, 0.07);
+}
+
+/* Small brass rivets in the corners. */
+.slate-corner {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #e3c58e, var(--brass-dim));
+}
+.slate-corner.tl { left: 3px; top: 3px; }
+.slate-corner.tr { right: 3px; top: 3px; }
+.slate-corner.bl { left: 3px; bottom: 3px; }
+.slate-corner.br { right: 3px; bottom: 3px; }
+
+.slate-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 4px 4px;
+  border-bottom: 1px solid rgba(180, 146, 90, 0.35);
+  font: 10.5px/1.2 var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--cyan-dim);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.slate-meta-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
+}
+.slate-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--cyan);
+  box-shadow: 0 0 6px var(--cyan);
+}
+.slate[data-mood="done"] .slate-dot { background: var(--green); box-shadow: 0 0 6px var(--green); }
+.slate[data-mood="failed"] .slate-dot { background: var(--amber); box-shadow: 0 0 6px var(--amber); }
+.slate[data-mood="needs-you"] .slate-dot { background: var(--red); box-shadow: 0 0 6px var(--red); }
+.slate-listen {
+  flex: none;
+  color: var(--red);
+  animation: slate-blink 1.2s steps(2, jump-none) infinite;
+}
+@keyframes slate-blink {
+  50% { opacity: 0.35; }
+}
+
+.slate-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 4px;
+  cursor: pointer;
+  scrollbar-width: thin;
+  scrollbar-color: var(--brass-dim) transparent;
+}
+.slate-body p { margin: 0 0 4px; }
+.slate-line {
+  color: var(--cyan);
+  text-shadow: 0 0 6px rgba(142, 240, 255, 0.35);
+}
+.slate-detail {
+  color: var(--cyan-dim);
+  font-size: 12px;
+  white-space: pre-line; /* detail lines are split by a line break */
+}
+.slate-heard {
+  color: #e9fbff;
+  font-style: italic;
+}
+.slate-heard.partial { opacity: 0.7; }
+.slate-hint {
+  font: 10.5px/1.3 var(--mono);
+  color: var(--cyan-dim);
+}
+.slate-history {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.slate-history-item {
+  display: flex;
+  flex-direction: column;
+  padding: 2px 0 4px 8px;
+  border-left: 2px solid var(--cyan-dim);
+  margin-bottom: 4px;
+}
+.slate-history-item[data-mood="done"] { border-left-color: var(--green); }
+.slate-history-item[data-mood="failed"] { border-left-color: var(--amber); }
+.slate-history-item[data-mood="needs-you"] { border-left-color: var(--red); }
+.slate-history-meta {
+  font: 10px/1.3 var(--mono);
+  color: var(--cyan-dim);
+  text-transform: uppercase;
+}
+.slate-history-text { font-size: 12px; }
+
+.slate-controls {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  align-items: stretch;
+  height: 26px;
+}
+/* In a left corner the buttons move to the left, nearer the screen edge (the core's `side`). */
+:root[data-side="left"] .slate-controls { justify-content: flex-start; }
+.slate-btn {
+  flex: none;
+  padding: 0 9px;
+  border: 1px solid var(--brass);
+  border-radius: 2px;
+  background: linear-gradient(180deg, rgba(180, 146, 90, 0.22), rgba(180, 146, 90, 0.08));
+  color: var(--cyan);
+  font: 600 11.5px var(--text);
+  letter-spacing: 0.02em;
+  cursor: pointer;
+}
+.slate-btn:hover { background: rgba(180, 146, 90, 0.32); }
+.slate-btn:active { transform: translateY(1px); }
+.slate-btn:focus-visible { outline: 1px solid var(--cyan); outline-offset: 1px; }
+
+[hidden] { display: none !important; }
+
+/* Frame counter (VITE_MS_OVERLAY, dev.html). */
+.dev-overlay {
+  position: absolute;
+  left: 4px;
+  top: 4px;
+  padding: 2px 5px;
+  font: 10px/1.3 var(--mono);
+  color: #b6ff9c;
+  background: rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+  z-index: 5;
+}

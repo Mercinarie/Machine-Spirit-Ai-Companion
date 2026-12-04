@@ -1,0 +1,26 @@
+[package]
+name = "ms-orca"
+description = "Orca watcher, announce policy and sender (Lane C)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+ms-protocol.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+log = "0.4"
+
+[[bin]]
+name = "ms-orca-probe"
+path = "src/bin/ms-orca-probe.rs"
+test = false
+
+# A stand-in for orca.exe, used only by this crate's tests (tests/runner.rs). It reads
+# `fake-orca.json` next to its own exe, so each test copies it into a temp folder.
+[[bin]]
+name = "ms-orca-fake"
+path = "src/bin/ms-orca-fake.rs"
+test = false

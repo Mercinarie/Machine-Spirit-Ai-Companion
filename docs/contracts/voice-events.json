@@ -1,0 +1,10 @@
+[
+  { "evt": "ready", "tts": "kokoro", "stt": "faster-whisper small.en", "wake": "sherpa-onnx" },
+  { "evt": "speak_start", "id": "6f1c2a4e-8b3d-4c7a-9e21-3f5d7b9a1c04" },
+  { "evt": "level", "rms": 0.37 },
+  { "evt": "speak_end", "id": "6f1c2a4e-8b3d-4c7a-9e21-3f5d7b9a1c04" },
+  { "evt": "wake" },
+  { "evt": "listening", "on": true },
+  { "evt": "heard", "text": "Start the bake on the eye", "final": true },
+  { "evt": "error", "code": "no_mic", "detail": "No input device is available." }
+]

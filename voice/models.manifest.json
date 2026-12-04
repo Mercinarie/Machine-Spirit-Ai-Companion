@@ -1,0 +1,124 @@
+{
+  "version": 1,
+  "about": "Speech models for voice/. Tracked; the files themselves are git-ignored. Format: docs/contracts/README.md, 'Asset manifests'. Downloaded once by 'tools/assets.ps1 fetch' from the projects' official release pages; never at run time. Entries without a url are files inside an archive entry, listed so their hashes can be checked (voice/scripts/check_models.py).",
+  "files": [
+    {
+      "name": "Kokoro TTS v1.0, int8",
+      "used_for": "tts",
+      "path": "assets/voice-models/kokoro/kokoro-v1.0.int8.onnx",
+      "url": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.int8.onnx",
+      "size": 92361271,
+      "sha256": "6e742170d309016e5891a994e1ce1559c702a2ccd0075e67ef7157974f6406cb",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "Kokoro voices v1.0",
+      "used_for": "tts",
+      "path": "assets/voice-models/kokoro/voices-v1.0.bin",
+      "url": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin",
+      "size": 28214398,
+      "sha256": "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "faster-whisper small.en (CTranslate2) model",
+      "used_for": "stt",
+      "path": "assets/voice-models/faster-whisper-small.en/model.bin",
+      "url": "https://huggingface.co/Systran/faster-whisper-small.en/resolve/main/model.bin",
+      "size": 483545366,
+      "sha256": "62b2a45b05ee59acb4a5341b33ee35e041395d378d418a18acfe4c9e768ee37a",
+      "license": "MIT"
+    },
+    {
+      "name": "faster-whisper small.en config",
+      "used_for": "stt",
+      "path": "assets/voice-models/faster-whisper-small.en/config.json",
+      "url": "https://huggingface.co/Systran/faster-whisper-small.en/resolve/main/config.json",
+      "size": 2657,
+      "sha256": "666a9605530ac1f61fa8177f3702b4dacec9966749e42610839fcc32661d5fae",
+      "license": "MIT"
+    },
+    {
+      "name": "faster-whisper small.en tokenizer",
+      "used_for": "stt",
+      "path": "assets/voice-models/faster-whisper-small.en/tokenizer.json",
+      "url": "https://huggingface.co/Systran/faster-whisper-small.en/resolve/main/tokenizer.json",
+      "size": 2128466,
+      "sha256": "929c5252409436dce1b38a75d1abbcb5e132d170d8e324e4e04ed915fa2d22df",
+      "license": "MIT"
+    },
+    {
+      "name": "faster-whisper small.en vocabulary",
+      "used_for": "stt",
+      "path": "assets/voice-models/faster-whisper-small.en/vocabulary.txt",
+      "url": "https://huggingface.co/Systran/faster-whisper-small.en/resolve/main/vocabulary.txt",
+      "size": 422309,
+      "sha256": "ff77588746d3a2595d32ab5b69ffd7b95ce2441ac57533cb66fc3eb575a115cf",
+      "license": "MIT"
+    },
+    {
+      "name": "Silero VAD (sherpa-onnx build)",
+      "used_for": "vad",
+      "path": "assets/voice-models/silero_vad.onnx",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx",
+      "size": 643854,
+      "sha256": "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6",
+      "license": "MIT"
+    },
+    {
+      "name": "sherpa-onnx keyword spotter (zipformer gigaspeech 3.3M), archive",
+      "used_for": "wake",
+      "path": "assets/voice-models/kws",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2",
+      "archive": "tar.bz2",
+      "size": 17626723,
+      "sha256": "f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "sherpa-onnx keyword spotter (zipformer gigaspeech 3.3M) encoder, int8",
+      "used_for": "wake",
+      "path": "assets/voice-models/kws/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01/encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx",
+      "source": "extracted from the archive at assets/voice-models/kws (fetch downloads it)",
+      "size": 4807159,
+      "sha256": "1e721676515bcd42a186979733981213c66c80db680e1cc582dfedf3be76e678",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "sherpa-onnx keyword spotter decoder, int8",
+      "used_for": "wake",
+      "path": "assets/voice-models/kws/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01/decoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx",
+      "source": "extracted from the archive at assets/voice-models/kws (fetch downloads it)",
+      "size": 277985,
+      "sha256": "e40ff43297abe815e8898494c17e71bba2152d9d40fa3eb803f75d0f7533329a",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "sherpa-onnx keyword spotter joiner, int8",
+      "used_for": "wake",
+      "path": "assets/voice-models/kws/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01/joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx",
+      "source": "extracted from the archive at assets/voice-models/kws (fetch downloads it)",
+      "size": 163380,
+      "sha256": "eae9da0c7e1e6c6a3f4cc42d167899c388f6c6701b94cb96320e4f55df79624c",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "sherpa-onnx keyword spotter tokens",
+      "used_for": "wake",
+      "path": "assets/voice-models/kws/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01/tokens.txt",
+      "source": "extracted from the archive at assets/voice-models/kws (fetch downloads it)",
+      "size": 5006,
+      "sha256": "fd2ded4050a55d2b1578870ba8697d02371980217806b7558bd0a5cc60f3ba53",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "sherpa-onnx keyword spotter BPE model (turns the wake phrase text into tokens)",
+      "used_for": "wake",
+      "path": "assets/voice-models/kws/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01/bpe.model",
+      "source": "extracted from the archive at assets/voice-models/kws (fetch downloads it)",
+      "size": 244837,
+      "sha256": "c8a2a0129c4ab8e463164c142f82d25649661b122c8cd0b7aab5c9e80b90ad24",
+      "license": "Apache-2.0"
+    }
+  ]
+}

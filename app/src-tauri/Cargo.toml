@@ -1,0 +1,38 @@
+[package]
+name = "machine-spirit"
+description = "Machine Spirit companion core: windows, tray, queue, hotkey, settings (Lane B)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+name = "machine_spirit_lib"
+crate-type = ["rlib"]
+
+[[bin]]
+name = "machine-spirit"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-autostart = "2"
+tauri-plugin-single-instance = "2"
+log = { version = "0.4", features = ["std"] }
+toml = "1"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_Time", "Win32_System_Registry"] }
+serde.workspace = true
+serde_json.workspace = true
+ms-protocol.workspace = true
+ms-orca.workspace = true
+ms-say.workspace = true
+ms-gaming.workspace = true
+ms-voice-client.workspace = true
+
+[dev-dependencies]
+# Only for `cargo run --example render_icons` (icons/*.svg to PNG and ICO).
+resvg = "0.45"

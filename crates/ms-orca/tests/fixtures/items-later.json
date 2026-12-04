@@ -1,0 +1,82 @@
+{
+  "id": "00000000-0000-4000-8000-000000000003",
+  "ok": true,
+  "result": {
+    "botId": "00000000-0000-4000-8000-0000000000b0",
+    "botName": "Machine Spirit",
+    "items": [
+      {
+        "uid": "00000000-0000-4000-8000-000000000209",
+        "number": 209, "title": "Allow the companion through the firewall", "status": "needs_you",
+        "question": { "eventId": "e30", "text": "The firewall asks about the companion.\n\nAllow it on private networks only?",
+          "gist": "The firewall asks about the companion.",
+          "decisions": [ { "question": "Allow it on private networks only?",
+            "replies": [ { "label": "Private only", "recommended": true }, { "label": "Block it", "recommended": false } ] } ] },
+        "closeNote": null, "wait": null, "links": [],
+        "version": 1, "lastEventId": "e30", "createdAt": 1800000008000, "updatedAt": 1800000008000, "closedAt": null
+      },
+      {
+        "uid": "00000000-0000-4000-8000-000000000208",
+        "number": 208, "title": "Write the acceptance notes", "status": "planned",
+        "question": null, "closeNote": null, "wait": null, "links": [],
+        "version": 1, "lastEventId": "e29", "createdAt": 1800000005000, "updatedAt": 1800000005000, "closedAt": null
+      },
+      {
+        "uid": "00000000-0000-4000-8000-000000000206",
+        "number": 206, "title": "Archive the old build logs", "status": "done",
+        "question": null, "closeNote": "Old logs are now archived every night at 02:00.", "wait": null, "links": [],
+        "version": 5, "lastEventId": "e28", "createdAt": 1799960000000, "updatedAt": 1800000007000, "closedAt": 1800000007000
+      },
+      {
+        "uid": "00000000-0000-4000-8000-000000000205",
+        "number": 205, "title": "Swap the stand-in model for the cleaned one", "status": "needs-you",
+        "question": "Use the cleaned model now, or wait for the new hoses?",
+        "closeNote": null, "wait": null, "links": [],
+        "version": 3, "lastEventId": "e27", "createdAt": 1799970000000, "updatedAt": 1800000006000, "closedAt": null
+      },
+      {
+        "uid": "00000000-0000-4000-8000-000000000203",
+        "number": 203, "title": "Tidy the home notes", "status": "in_progress",
+        "question": null, "closeNote": null, "wait": null, "links": [],
+        "version": 3, "lastEventId": "e26", "createdAt": 1799980000000, "updatedAt": 1800000004000, "closedAt": null
+      },
+      {
+        "uid": "00000000-0000-4000-8000-000000000202",
+        "number": 202, "title": "Pick the wake word sensitivity", "status": "needs_you",
+        "question": { "eventId": "e25", "text": "Two settings were tried.", "gist": "Two settings were tried.",
+          "decisions": [ { "question": "Which wake word sensitivity should it use?", "replies": [] } ] },
+        "closeNote": null, "wait": null, "links": [],
+        "version": 2, "lastEventId": "e25", "createdAt": 1799990000000, "updatedAt": 1800000003000, "closedAt": null
+      },
+      {
+        "uid": "00000000-0000-4000-8000-000000000201",
+        "number": 201,
+        "title": "Companion voice: speak in the tech-priest voice",
+        "status": "in_progress",
+        "question": null, "closeNote": null, "wait": null,
+        "links": [
+          { "kind": "dispatch", "ref": "ctx_voice0001", "latest": null, "title": "Voice service: Kokoro and the vox filter",
+            "state": "completed", "host": null, "startedAt": 1800000000000, "settledAt": 1800000010000,
+            "report": { "subject": "Voice service done: speaks, hears, nothing goes online", "body": "Long report body." },
+            "reason": null, "pr": null }
+        ],
+        "version": 4, "lastEventId": "e24", "createdAt": 1799990000000, "updatedAt": 1800000010000, "closedAt": null
+      },
+      {
+        "uid": "00000000-0000-4000-8000-000000000204",
+        "number": 204, "title": "Sort the reference pictures", "status": "done",
+        "question": null, "closeNote": null, "wait": null, "links": [],
+        "version": 7, "lastEventId": "e13", "createdAt": 1799000000000, "updatedAt": 1799100000000, "closedAt": 1799100000000
+      },
+      {
+        "uid": "00000000-0000-4000-8000-000000000207",
+        "number": 207, "title": "Share progress with a friend", "status": "canceled",
+        "question": null, "closeNote": "Nothing to share yet.", "wait": null, "links": [],
+        "version": 3, "lastEventId": "e16", "createdAt": 1799900000000, "updatedAt": 1799910000000, "closedAt": 1799910000000
+      }
+    ],
+    "counts": { "open": 6, "closed": 3 },
+    "nextCursor": null
+  },
+  "_meta": { "runtimeId": "00000000-0000-4000-8000-0000000000aa" }
+}

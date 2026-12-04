@@ -1,0 +1,8 @@
+[
+  { "ok": true, "state": "shown" },
+  { "ok": true, "state": "queued-busy" },
+  { "ok": true, "state": "queued-gaming" },
+  { "ok": true, "state": "muted" },
+  { "ok": true, "state": "paused" },
+  { "ok": false, "error": "text is empty" }
+]

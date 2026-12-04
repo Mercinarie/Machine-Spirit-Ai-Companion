@@ -1,0 +1,63 @@
+{
+  "id": "00000000-0000-4000-8000-000000000001",
+  "ok": true,
+  "result": {
+    "botId": "00000000-0000-4000-8000-0000000000b0",
+    "botName": "Machine Spirit",
+    "items": [
+      {
+        "uid": "00000000-0000-4000-8000-000000000201",
+        "number": 201,
+        "title": "Companion voice: speak in the tech-priest voice",
+        "status": "in_progress",
+        "question": null,
+        "closeNote": null,
+        "wait": null,
+        "links": [
+          { "kind": "dispatch", "ref": "ctx_voice0001", "latest": null, "title": "Voice service: Kokoro and the vox filter",
+            "state": "working", "host": null, "startedAt": 1800000000000, "settledAt": null, "report": null, "reason": null, "pr": null }
+        ],
+        "version": 3, "lastEventId": "e10", "createdAt": 1799990000000, "updatedAt": 1799999000000, "closedAt": null
+      },
+      {
+        "uid": "00000000-0000-4000-8000-000000000202",
+        "number": 202, "title": "Pick the wake word sensitivity", "status": "planned",
+        "question": null, "closeNote": null, "wait": null, "links": [],
+        "version": 1, "lastEventId": "e11", "createdAt": 1799990000000, "updatedAt": 1799990000000, "closedAt": null
+      },
+      {
+        "uid": "00000000-0000-4000-8000-000000000203",
+        "number": 203, "title": "Tidy the home notes", "status": "waiting",
+        "question": null, "closeNote": null, "wait": { "until": null, "reason": "after the voice lane" }, "links": [],
+        "version": 2, "lastEventId": "e12", "createdAt": 1799980000000, "updatedAt": 1799985000000, "closedAt": null
+      },
+      {
+        "uid": "00000000-0000-4000-8000-000000000204",
+        "number": 204, "title": "Sort the reference pictures", "status": "done",
+        "question": null, "closeNote": null, "wait": null, "links": [],
+        "version": 7, "lastEventId": "e13", "createdAt": 1799000000000, "updatedAt": 1799100000000, "closedAt": 1799100000000
+      },
+      {
+        "uid": "00000000-0000-4000-8000-000000000205",
+        "number": 205, "title": "Swap the stand-in model for the cleaned one", "status": "in-progress",
+        "question": null, "closeNote": null, "wait": null, "links": [],
+        "version": 2, "lastEventId": "e14", "createdAt": 1799970000000, "updatedAt": 1799975000000, "closedAt": null
+      },
+      {
+        "uid": "00000000-0000-4000-8000-000000000206",
+        "number": 206, "title": "Archive the old build logs", "status": "in_progress",
+        "question": null, "closeNote": null, "wait": null, "links": [],
+        "version": 4, "lastEventId": "e15", "createdAt": 1799960000000, "updatedAt": 1799965000000, "closedAt": null
+      },
+      {
+        "uid": "00000000-0000-4000-8000-000000000207",
+        "number": 207, "title": "Share progress with a friend", "status": "canceled",
+        "question": null, "closeNote": "Nothing to share yet.", "wait": null, "links": [],
+        "version": 3, "lastEventId": "e16", "createdAt": 1799900000000, "updatedAt": 1799910000000, "closedAt": 1799910000000
+      }
+    ],
+    "counts": { "open": 5, "closed": 2 },
+    "nextCursor": null
+  },
+  "_meta": { "runtimeId": "00000000-0000-4000-8000-0000000000aa" }
+}

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Machine Spirit icon: a bone-coloured skull, like the emblem on his robe, on the deep red of his hood. Drawn by hand as simple shapes. -->
+  <circle cx="128" cy="128" r="124" fill="#5c100c"/>
+  <circle cx="128" cy="128" r="112" fill="#9a1f17"/>
+  <g fill="#ecdcae">
+    <circle cx="128" cy="112" r="74"/>
+    <rect x="82" y="140" width="92" height="72" rx="16"/>
+  </g>
+  <g fill="#3a0806">
+    <ellipse cx="97" cy="120" rx="25" ry="27"/>
+    <ellipse cx="159" cy="120" rx="25" ry="27"/>
+    <path d="M128 146 L114 172 L142 172 Z"/>
+    <rect x="102" y="186" width="9" height="26" rx="2"/>
+    <rect x="123.5" y="186" width="9" height="26" rx="2"/>
+    <rect x="145" y="186" width="9" height="26" rx="2"/>
+  </g>
+</svg>

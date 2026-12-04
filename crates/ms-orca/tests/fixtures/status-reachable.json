@@ -1,0 +1,3 @@
+{ "id": "local-status", "ok": true,
+  "result": { "target": { "kind": "local" }, "app": { "running": true, "pid": 1234, "desktopWindowStatus": "available" },
+    "runtime": { "state": "ready", "reachable": true, "connectionState": "connected", "appVersion": "1.4.287" } } }

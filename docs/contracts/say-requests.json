@@ -1,0 +1,6 @@
+[
+  { "v": 1, "mood": "done", "text": "The 3D test is complete. Praise the Omnissiah.", "item": 12, "dispatch": "ctx_000000000001" },
+  { "v": 1, "mood": "needs-you", "text": "Your decision is required: pick the voice sample." },
+  { "v": 1, "mood": "info", "text": "Lane 0 has begun." },
+  { "v": 1, "mood": "failed", "text": "The voice build has failed. The rite must be repeated.", "detail": "Job failed: Voice service build\nNeeded: look at the log and decide whether to run it again." }
+]

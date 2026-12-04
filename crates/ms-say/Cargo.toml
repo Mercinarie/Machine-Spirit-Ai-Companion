@@ -1,0 +1,25 @@
+[package]
+name = "ms-say"
+description = "machine-spirit-say CLI and the named-pipe server library the core hosts (Lane C)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "machine-spirit-say"
+path = "src/main.rs"
+
+[dependencies]
+ms-protocol.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Storage_FileSystem",
+  "Win32_System_IO",
+  "Win32_System_Pipes",
+] }

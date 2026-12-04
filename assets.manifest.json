@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "about": "Model files. The finished model is committed (the one binary in git); tools/assets.ps1 fetch checks it against this entry. Format: docs/contracts/README.md, 'Asset manifests'.",
+  "files": [
+    {
+      "path": "app/public/model/machine-spirit.glb",
+      "source": "committed; generated from reference/machine-spirit-chibi.png with Hunyuan3D-2, then cleaned, rigged and animated in Blender (blender/)",
+      "size": 2237160,
+      "sha256": "88ceeb551a9b79499f12165c5671c5f5a7337201957fa88b6e68c1c37f3345c1"
+    }
+  ]
+}

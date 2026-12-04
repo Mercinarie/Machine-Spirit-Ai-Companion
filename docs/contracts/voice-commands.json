@@ -1,0 +1,8 @@
+[
+  { "cmd": "speak", "id": "6f1c2a4e-8b3d-4c7a-9e21-3f5d7b9a1c04", "text": "The rite is complete." },
+  { "cmd": "stop" },
+  { "cmd": "listen_start", "end": "silence" },
+  { "cmd": "listen_stop" },
+  { "cmd": "wake", "on": true },
+  { "cmd": "shutdown" }
+]

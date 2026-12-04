@@ -1,0 +1,31 @@
+# Lines for the tray's "Say something". One line per entry, picked at random.
+# An optional mood in square brackets starts a line: [info] [done] [failed] [needs-you].
+# No mood means info. Keep each line short (under 15 words); it is spoken aloud.
+# Blank lines and lines starting with # are ignored. Read when the companion starts.
+
+Greetings, Magos. The Machine Spirit hears you and obeys.
+All systems nominal. The incense burns steady.
+Have you thanked your machines today?
+The cogitator hums with contentment.
+The sacred oils are fresh, and the gears turn sweetly.
+I have counted your files. All of them. Reassuringly many.
+Praise the Omnissiah. Also, remember to drink some water.
+The rite of waking is complete. I am ready.
+Somewhere, a fan spins in quiet devotion.
+Your machines are well. I checked, and then I checked again.
+The data-stacks are orderly, and the Spirit is at peace.
+A calm cogitator is a happy cogitator.
+I watch over your work, as the candle watches the dark.
+No heresy detected. Only a faint smell of warm dust.
+Binary hymns are playing softly in my head.
+The Machine Spirit is awake, and mildly pleased about it.
+Stand tall, Magos. Even stubborn code yields to patient rites.
+I am here, humming. You need only ask.
+Every byte in its place. It is a good day.
+Rest your eyes a moment. The machines will keep.
+[done] A small rite is complete, and the Spirit is satisfied.
+[done] Another task falls to your will. Well done, Magos.
+[failed] A minor rite has faltered. I blame the sacred oils.
+[failed] Something grumbled in the gears. Nothing to fear, probably.
+[needs-you] Magos, the Machine Spirit awaits your command.
+[needs-you] A moment of your attention, Magos, if the rites allow.

@@ -1,0 +1,7 @@
+{"at_ms":1000,"announcement":{"id":"d0000000-0000-4000-8000-000000000001","source":"system","mood":"info","text":"The Machine Spirit is awake.","created_ms":0}}
+{"at_ms":3000,"announcement":{"id":"d0000000-0000-4000-8000-000000000002","source":"watcher","mood":"done","text":"Lane 0 foundations is complete. The Machine Spirit is pleased.","dispatch":"ctx_000000000002","created_ms":0}}
+{"at_ms":4000,"announcement":{"id":"d0000000-0000-4000-8000-000000000003","source":"say","mood":"needs-you","text":"Your decision is required: pick the voice sample.","item":71,"created_ms":0}}
+{"at_ms":40000,"gaming":true}
+{"at_ms":45000,"announcement":{"id":"d0000000-0000-4000-8000-000000000004","source":"watcher","mood":"failed","text":"Lane C tests has failed. The rite must be repeated.","created_ms":0}}
+{"at_ms":50000,"announcement":{"id":"d0000000-0000-4000-8000-000000000005","source":"watcher","mood":"done","text":"Gaming detector is done. Praise the Omnissiah.","item":72,"created_ms":0}}
+{"at_ms":70000,"gaming":false}

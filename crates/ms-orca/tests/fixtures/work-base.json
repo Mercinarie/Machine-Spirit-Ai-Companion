@@ -1,0 +1,26 @@
+{
+  "id": "00000000-0000-4000-8000-000000000002",
+  "ok": true,
+  "result": {
+    "items": [
+      { "id": "w-0001", "title": "Voice service: Kokoro and the vox filter", "agent": "claude", "state": "working",
+        "dispatchId": "ctx_voice0001", "workspace": "companion-voice", "server": null, "pr": null, "startedAt": 1800000000000,
+        "source": { "source": "app", "title": "Home" } },
+      { "id": "w-0002", "title": "Caption bubble layout", "agent": "claude", "state": "working",
+        "dispatchId": "ctx_caption001", "workspace": "companion-body", "server": null, "pr": null, "startedAt": 1799999000000,
+        "source": { "source": "app", "title": "Home" } },
+      { "id": "w-0003", "title": "Gaming detector probe", "agent": "claude", "state": "working",
+        "dispatchId": "ctx_gaming001", "workspace": "companion-gaming", "server": null, "pr": null, "startedAt": 1799998000000,
+        "source": { "source": "app", "title": "Home" } },
+      { "id": "w-0004", "title": "Draw the hit regions", "agent": "claude", "state": "working",
+        "dispatchId": "ctx_hits00001", "workspace": "companion-body", "server": null, "pr": null, "startedAt": 1799997000000,
+        "source": { "source": "app", "title": "Home" } },
+      { "id": "w-0005", "title": "Old finished job", "agent": "claude", "state": "completed",
+        "dispatchId": "ctx_old0000001", "workspace": "old", "server": null, "pr": null, "startedAt": 1799000000000,
+        "source": { "source": "app", "title": "Home" } }
+    ],
+    "botName": "Machine Spirit",
+    "workspaces": []
+  },
+  "_meta": { "runtimeId": "00000000-0000-4000-8000-0000000000aa" }
+}

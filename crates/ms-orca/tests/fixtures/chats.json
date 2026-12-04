@@ -1,0 +1,9 @@
+{ "id": "00000000-0000-4000-8000-000000000005", "ok": true,
+  "result": { "bot": "Machine Spirit",
+    "chats": [
+      { "id": "00000000-0000-4000-8000-00000000c0de", "title": "Home", "lastActivityAt": 1800000000000,
+        "lastAsked": "Fixture question", "lastSaid": "Fixture answer", "home": true, "self": false, "closed": false },
+      { "id": "00000000-0000-4000-8000-00000000c01d", "title": "Old Home", "lastActivityAt": 1799000000000,
+        "lastAsked": "", "lastSaid": "", "home": true, "self": false, "closed": true }
+    ] },
+  "_meta": { "runtimeId": "00000000-0000-4000-8000-0000000000aa" } }

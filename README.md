@@ -16,18 +16,26 @@ A small 3D tech-priest that lives in a corner of your Windows desktop. It pops u
 - **Lets the bot speak for itself.** `machine-spirit-say` is a tiny command the bot (or you) can run to make the companion say an exact line. See [The say command](#the-say-command).
 - **Voice in, by hotkey and wake word.** Hold **Ctrl+Alt+M** and speak, or say **"Machine Spirit"**. What it hears is transcribed on your PC and sent to the bot's Home Chat as a `[voice] …` message, after a 2-second chance to cancel.
 - **Hides while gaming.** A full-screen window on the main monitor, a running Steam game, or a program started from a game folder (Steam, Xbox, Epic, Battle.net, EA, or folders you add) counts as gaming. Then the window is destroyed, the voice service is stopped and the microphone is closed: no rendering, no sound, no listening. Updates wait and come back as one roundup when you finish.
-- **Nothing goes online.** Speech-to-text, the wake word and the voice all run locally on the CPU. The core has no HTTP client, the body has a strict content security policy and no CDN, and there is no updater. The only downloads are the speech models, fetched once by `tools/assets.ps1 fetch`.
+- **Nothing goes online.** Speech-to-text, the wake word and the voice all run locally on the CPU. The core has no HTTP client, the body has a strict content security policy and no CDN, WebView2's own background services (Microsoft-account profile fetch, configuration service, component updater, proxy auto-detection) are switched off for the body window, and there is no updater. The only downloads are the speech models, fetched once by `tools/assets.ps1 fetch`.
 
 It has no AI of its own: the Orca bot is the brain, the companion is its face and voice.
 
 ## Requirements
 
+### Needed to run
+
 - Windows 10 or 11 with the WebView2 runtime (built in on Windows 11).
-- [Rust](https://rustup.rs/) (stable, MSVC toolchain) and the Visual Studio C++ build tools.
-- [Node.js](https://nodejs.org/) 22 or newer.
 - [uv](https://docs.astral.sh/uv/), which runs the Python voice service (it fetches Python 3.12 by itself).
 - Orca, the multi-agent IDE, with its `orca` CLI, with a bot to watch (default name `Machine Spirit`; change `bot_name` in the settings).
 - A microphone for voice input (optional: everything else works without one).
+- About 1 GB free for the speech models.
+
+### Needed to build from source
+
+Everything in [Needed to run](#needed-to-run), plus:
+
+- [Rust](https://rustup.rs/) (stable, MSVC toolchain) and the Visual Studio C++ build tools.
+- [Node.js](https://nodejs.org/) 22 or newer.
 
 ## Setup
 

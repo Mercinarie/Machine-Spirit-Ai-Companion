@@ -12,8 +12,9 @@
 
   The body window runs in msedgewebview2.exe, which Windows shares with other programs, so
   it is not blocked here (blocking it would break other apps); its content security policy
-  (default-src 'self') already forbids any network request, and the build has no HTTP
-  client. The base Python is shared with anything else that uses the same uv Python; the
+  (default-src 'self') already forbids any network request, the build has no HTTP client,
+  and WebView2's own background services are switched off by the body window's browser
+  switches (BROWSER_ARGS in app/src-tauri/src/body_window.rs). The base Python is shared with anything else that uses the same uv Python; the
   block is meant for the test hour only.
 
   Leave the companion running through the hour and use it as usual (pop-ups, say lines,

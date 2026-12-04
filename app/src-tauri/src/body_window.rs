@@ -18,6 +18,30 @@ pub const HEIGHT: f64 = 420.0;
 /// Gap from the work area's edges, in logical pixels.
 pub const MARGIN: f64 = 0.0;
 
+/// WebView2 command-line switches that keep the body's browser off the network. Nothing
+/// goes online, and our page cannot ask to (CSP `default-src 'self'`), but WebView2's own
+/// services did, each one seen on this PC and each switch checked to stop it:
+///
+/// - `msOneAuthWAM` and `msForceOneAuthWAM` (both needed; either alone is not enough):
+///   the browser process loads OneAuth, takes a Windows-account token and fetches the
+///   account's profile and picture from `substrate.office.com` (`/profileb2/v2.0/me/V1Profile`,
+///   `/imageB2/v1.0/me/image/$value`) over WinINet, outside Chromium's network stack.
+/// - `--disable-background-networking`: the Experimentation and Configuration Service
+///   fetch from `config.edge.skype.com` (EdgeRuntimeConfig, EdgeDomainActions).
+/// - `--disable-component-update`: the component updater at
+///   `edge.microsoft.com/componentupdater` about a minute after start.
+/// - `--no-proxy-server`: WPAD proxy auto-detection (`wpad` lookups). The page is served
+///   from `tauri.localhost` inside the process, so no proxy is ever needed.
+///
+/// Setting these replaces wry's defaults, so those are kept: `msWebOOUI`, `msPdfOOUI`
+/// (mini menus) and `msSmartScreenProtection` (SmartScreen checks), and the autoplay
+/// policy wry adds when autoplay is on (its default).
+pub const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,msOneAuthWAM,msForceOneAuthWAM \
+--autoplay-policy=no-user-gesture-required \
+--disable-background-networking \
+--disable-component-update \
+--no-proxy-server";
+
 /// Where the window goes and how big it is, in logical pixels of its monitor (physical
 /// pixels divided by that monitor's scale factor).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -199,6 +223,7 @@ pub fn create(
         .focused(false)
         .focusable(false)
         .visible(true)
+        .additional_browser_args(BROWSER_ARGS)
         .build()?;
     if let Err(e) = w.set_ignore_cursor_events(true) {
         log::warn!("body window: could not make it click-through: {e}");
@@ -243,6 +268,34 @@ mod tests {
             y,
             width: WIDTH * s,
             height: HEIGHT * s,
+        }
+    }
+
+    #[test]
+    fn browser_args_keep_wry_defaults_and_stay_offline() {
+        let args: Vec<&str> = BROWSER_ARGS.split_whitespace().collect();
+        let features: Vec<&str> = args
+            .iter()
+            .filter_map(|a| a.strip_prefix("--disable-features="))
+            .collect();
+        assert_eq!(features.len(), 1, "one --disable-features switch: {args:?}");
+        let features: Vec<&str> = features[0].split(',').collect();
+        for f in [
+            "msWebOOUI",
+            "msPdfOOUI",
+            "msSmartScreenProtection",
+            "msOneAuthWAM",
+            "msForceOneAuthWAM",
+        ] {
+            assert!(features.contains(&f), "missing feature {f}");
+        }
+        for s in [
+            "--autoplay-policy=no-user-gesture-required",
+            "--disable-background-networking",
+            "--disable-component-update",
+            "--no-proxy-server",
+        ] {
+            assert!(args.contains(&s), "missing switch {s}");
         }
     }
 

@@ -1,0 +1,40 @@
+[package]
+name = "ms-brain"
+description = "The companion's own mind: providers (Claude Code headless on the plan login, a local model), the router between them, memory files, the turn stream."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+log = "0.4"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_System_JobObjects",
+  "Win32_System_Threading",
+] }
+
+# A stand-in for claude.exe, used only by this crate's tests (tests/claude.rs). It reads
+# `fake-claude.json` next to its own exe, so each test copies it into a temp folder.
+[[bin]]
+name = "ms-brain-fake"
+path = "src/bin/ms-brain-fake.rs"
+test = false
+
+# Runs one real turn through the provider and prints the events and timings.
+[[bin]]
+name = "ms-brain-probe"
+path = "src/bin/ms-brain-probe.rs"
+test = false
+
+# A stand-in for llama-server.exe, used only by tests/local.rs. It reads `fake-llama.json`
+# next to its own exe.
+[[bin]]
+name = "ms-brain-fake-llama"
+path = "src/bin/ms-brain-fake-llama.rs"
+test = false

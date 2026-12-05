@@ -30,6 +30,9 @@ describe("contract samples (docs/contracts)", () => {
     expect(isBodyEvent({ type: "wave" })).toBe(false);
     expect(isBodyEvent({ type: "side", side: "middle" })).toBe(false);
     expect(isBodyEvent({ type: "side", side: "left" })).toBe(true);
+    expect(isBodyEvent({ type: "reply_delta", id: "reply-1" })).toBe(false);
+    expect(isBodyEvent({ type: "reply_delta", id: "reply-1", text: "Fifty-one." })).toBe(true);
+    expect(isBodyEvent({ type: "reply_end" })).toBe(false);
     expect(isBodyEvent(null)).toBe(false);
   });
 

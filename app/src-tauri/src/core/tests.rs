@@ -196,7 +196,7 @@ fn gaming_destroys_the_body_kills_voice_queues_and_rounds_up() {
     let fx = c.handle(Input::Gaming(true), 2_000);
     assert!(has(&fx, &Effect::DestroyBody));
     assert!(has(&fx, &Effect::KillVoice));
-    assert!(has(&fx, &Effect::Watcher(WatcherCtl::Pause)));
+    assert!(has(&fx, &Effect::Plugins(PluginCtl::Pause)));
     assert!(!c.body_present());
 
     for (m, t) in [
@@ -213,7 +213,7 @@ fn gaming_destroys_the_body_kills_voice_queues_and_rounds_up() {
 
     let fx = c.handle(Input::Gaming(false), 60_000);
     assert!(has(&fx, &Effect::StartVoice));
-    assert!(has(&fx, &Effect::Watcher(WatcherCtl::Resume)));
+    assert!(has(&fx, &Effect::Plugins(PluginCtl::Resume)));
     assert!(
         shows(&fx).is_empty(),
         "the roundup waits for the post-game poll"
@@ -361,19 +361,20 @@ fn hotkey_hold_to_talk_then_send_after_two_seconds() {
         3_500,
     );
     assert!(
-        !fx.iter().any(|e| matches!(e, Effect::Send { .. })),
+        !fx.iter().any(|e| matches!(e, Effect::Forward { .. })),
         "waits 2 s for Dismiss"
     );
     assert_eq!(c.next_wake(), Some(5_500));
     let fx = c.tick(5_500);
     assert!(has(
         &fx,
-        &Effect::Send {
-            text: "check the build".into()
+        &Effect::Forward {
+            text: "check the build".into(),
+            origin: Origin::Voice
         }
     ));
-    assert_eq!(c.talk(), &Talk::Sending);
-    let fx = c.handle(Input::SendDone(Ok(())), 6_000);
+    assert_eq!(c.talk(), &Talk::Forwarding);
+    let fx = c.handle(Input::ForwardDone(Ok(())), 6_000);
     assert!(fx.is_empty());
     let fx = c.tick(6_000 + AFTER_TALK_HIDE_MS);
     assert!(
@@ -397,7 +398,7 @@ fn dismiss_or_cancel_within_two_seconds_stops_the_send() {
         );
         c.handle(Input::Body(cmd), 2_000);
         let fx = c.tick(3_000);
-        assert!(!fx.iter().any(|e| matches!(e, Effect::Send { .. })));
+        assert!(!fx.iter().any(|e| matches!(e, Effect::Forward { .. })));
         assert_eq!(c.talk(), &Talk::Idle);
     }
 }
@@ -452,7 +453,7 @@ fn empty_or_one_word_results_are_not_sent() {
         );
         let fx = c.tick(10_000);
         assert!(
-            !fx.iter().any(|e| matches!(e, Effect::Send { .. })),
+            !fx.iter().any(|e| matches!(e, Effect::Forward { .. })),
             "{heard:?} was sent"
         );
         assert_eq!(c.talk(), &Talk::Idle);
@@ -493,11 +494,16 @@ fn a_failed_send_says_so() {
     let fx = c.tick(100 + SEND_DELAY_MS);
     assert!(has(
         &fx,
-        &Effect::Send {
-            text: "hello there".into()
+        &Effect::Forward {
+            text: "hello there".into(),
+            origin: Origin::Voice
         }
     ));
-    let fx = c.handle(Input::SendDone(Err("orca not reachable".into())), 2_500);
+    // The plug-in words the line; the core shows it as it is.
+    let fx = c.handle(
+        Input::ForwardDone(Err("The message did not reach the Home Chat.".into())),
+        2_500,
+    );
     assert_eq!(shows(&fx), vec!["The message did not reach the Home Chat."]);
 }
 
@@ -744,7 +750,7 @@ fn pause_behaves_like_gaming_and_rounds_up_on_resume() {
     let fx = c.handle(Input::Pause(PauseKind::UntilResumed), 1_000);
     assert!(has(&fx, &Effect::DestroyBody));
     assert!(has(&fx, &Effect::KillVoice));
-    assert!(has(&fx, &Effect::Watcher(WatcherCtl::Pause)));
+    assert!(has(&fx, &Effect::Plugins(PluginCtl::Pause)));
     assert_eq!(status_of(&fx).unwrap().pause, PauseStatus::UntilResumed);
     assert!(c.away());
     for t in ["a", "b"] {
@@ -765,7 +771,7 @@ fn pause_behaves_like_gaming_and_rounds_up_on_resume() {
 
     let fx = c.handle(Input::TogglePause, 10_000);
     assert!(has(&fx, &Effect::StartVoice));
-    assert!(has(&fx, &Effect::Watcher(WatcherCtl::Resume)));
+    assert!(has(&fx, &Effect::Plugins(PluginCtl::Resume)));
     assert_eq!(status_of(&fx).unwrap().pause, PauseStatus::Off);
     c.tick(10_000 + ROUNDUP_GRACE_MS);
     let fx = ready(&mut c, 13_500);
@@ -830,7 +836,7 @@ fn starting_paused_starts_nothing() {
     let mut c = core().with_pause(true);
     let fx = c.start(0);
     assert!(!has(&fx, &Effect::StartVoice));
-    assert!(has(&fx, &Effect::Watcher(WatcherCtl::Pause)));
+    assert!(has(&fx, &Effect::Plugins(PluginCtl::Pause)));
     assert_eq!(status_of(&fx).unwrap().pause, PauseStatus::UntilResumed);
 }
 
@@ -916,4 +922,1153 @@ fn say_something_while_gaming_goes_the_say_line_way() {
     c.say(say("Busy."), 0);
     let (a, _) = c.say_something(0, 1);
     assert_eq!(a, SayAnswer::accepted(SayState::QueuedBusy));
+}
+
+fn spoken(fx: &[Effect]) -> Vec<String> {
+    fx.iter()
+        .filter_map(|e| match e {
+            Effect::Voice(VoiceCommand::Speak { text, .. }) => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn heard_on_slate(fx: &[Effect]) -> Vec<String> {
+    fx.iter()
+        .filter_map(|e| match e {
+            Effect::Emit(BodyEvent::Heard { text, .. }) => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_voice_gets_the_pronounced_line_and_the_slate_the_written_one() {
+    let mut c = core_with_voice();
+    let (_, mut fx) = c.say(say("The GPU is at 85% after 3 PRs."), 0);
+    assert_eq!(
+        spoken(&fx),
+        vec!["The G P U is at eighty-five percent after three P R's."]
+    );
+    fx.extend(ready(&mut c, 10));
+    assert_eq!(shows(&fx), vec!["The GPU is at 85% after 3 PRs."]);
+}
+
+#[test]
+fn the_owners_pronunciation_list_is_used() {
+    let p = crate::speech::Pronounce::parse("[words]\nOrca = \"killer whale\"\n").unwrap();
+    let mut c = core_with_voice().with_pronounce(p);
+    let (_, fx) = c.say(say("Orca is back."), 0);
+    assert_eq!(spoken(&fx), vec!["killer whale is back."]);
+}
+
+#[test]
+fn secrets_are_never_shown_spoken_or_kept() {
+    let mut c = core_with_voice();
+    let mut req = say("The key sk-proj-4fG7hJ2kL9mN3pQ8rS1tV6wX0yZ is in the log.");
+    req.detail = Some("Found password=hunter2 in config".into());
+    let (_, mut fx) = c.say(req, 0);
+    assert_eq!(spoken(&fx), vec!["The key a key is in the log."]);
+    fx.extend(ready(&mut c, 10));
+    let shown = fx
+        .iter()
+        .find_map(|e| match e {
+            Effect::Emit(BodyEvent::Show { announcement, .. }) => Some(announcement.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(shown.text, "The key a key is in the log.");
+    assert_eq!(shown.detail.as_deref(), Some("Found a password in config"));
+    let kept = c.history().last().unwrap();
+    assert_eq!(kept.text, "The key a key is in the log.");
+
+    // History restored from an older state.json is cleaned too.
+    let mut c = core();
+    c.restore_history(vec![ann(
+        Source::Say,
+        Mood::Info,
+        "Token ghp_aB3dE5fG7hJ9kL1mN3pQ5rS7tV9wX1yZ3aB5 here",
+    )]);
+    assert_eq!(c.history().last().unwrap().text, "Token a key here");
+}
+
+#[test]
+fn the_wake_name_is_cut_before_the_slate_and_orca() {
+    let mut c = core_with_voice();
+    c.handle(Input::Voice(VoiceEvent::Wake), 0);
+    ready(&mut c, 10);
+    let fx = c.handle(
+        Input::Voice(VoiceEvent::Heard {
+            text: "Machine spear it, check".into(),
+            is_final: false,
+        }),
+        500,
+    );
+    assert_eq!(heard_on_slate(&fx), vec!["Check"]);
+    let fx = c.handle(
+        Input::Voice(VoiceEvent::Heard {
+            text: "Machine spear it, check the build.".into(),
+            is_final: true,
+        }),
+        1_000,
+    );
+    assert_eq!(heard_on_slate(&fx), vec!["Check the build."]);
+    let fx = c.tick(1_000 + SEND_DELAY_MS);
+    assert!(has(
+        &fx,
+        &Effect::Forward {
+            text: "Check the build.".into(),
+            origin: Origin::Voice
+        }
+    ));
+}
+
+#[test]
+fn only_the_wake_name_is_an_empty_turn() {
+    for heard in ["Hey Machine Spirit.", "Machine spirits, um"] {
+        let mut c = core_with_voice();
+        c.handle(Input::Hotkey(true), 0);
+        ready(&mut c, 10);
+        c.handle(Input::Hotkey(false), 1_000);
+        let fx = c.handle(
+            Input::Voice(VoiceEvent::Heard {
+                text: heard.into(),
+                is_final: true,
+            }),
+            1_500,
+        );
+        assert!(heard_on_slate(&fx).is_empty(), "{heard:?}");
+        let fx = c.tick(10_000);
+        assert!(
+            !fx.iter().any(|e| matches!(e, Effect::Forward { .. })),
+            "{heard:?} was sent"
+        );
+        assert_eq!(c.talk(), &Talk::Idle);
+    }
+}
+
+#[test]
+fn the_name_mid_sentence_is_sent_as_said() {
+    let mut c = core_with_voice();
+    c.handle(Input::Voice(VoiceEvent::Wake), 0);
+    c.handle(
+        Input::Voice(VoiceEvent::Heard {
+            text: "tell the Machine Spirit to wait".into(),
+            is_final: true,
+        }),
+        1_000,
+    );
+    let fx = c.tick(1_000 + SEND_DELAY_MS);
+    assert!(has(
+        &fx,
+        &Effect::Forward {
+            text: "tell the Machine Spirit to wait".into(),
+            origin: Origin::Voice
+        }
+    ));
+}
+
+#[test]
+fn a_taken_talk_key_is_said_once_a_moment_after_start() {
+    let mut c = core_with_voice();
+    let hk = Input::TalkKeyTaken {
+        hotkey: "Ctrl+Alt+M".into(),
+    };
+    let fx = c.handle(hk.clone(), 0);
+    assert!(shows(&fx).is_empty() && !has(&fx, &Effect::CreateBody));
+    assert_eq!(c.next_wake(), Some(TALK_KEY_WARN_DELAY_MS));
+    let mut fx = c.tick(TALK_KEY_WARN_DELAY_MS);
+    assert!(has(&fx, &Effect::CreateBody));
+    fx.extend(ready(&mut c, TALK_KEY_WARN_DELAY_MS + 10));
+    let shown = fx
+        .iter()
+        .find_map(|e| match e {
+            Effect::Emit(BodyEvent::Show { announcement, .. }) => Some(announcement.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(shown.text, TALK_KEY_TAKEN);
+    assert_eq!(shown.mood, Mood::NeedsYou);
+    assert!(shown.validate().is_ok());
+    let detail = shown.detail.unwrap();
+    assert!(
+        detail.contains("Ctrl+Alt+M") && detail.contains("F9"),
+        "{detail}"
+    );
+    // Once per start.
+    c.handle(Input::Body(BodyCmd::Hidden), 20_000);
+    c.handle(hk, 30_000);
+    assert!(shows(&c.tick(60_000)).is_empty());
+    assert_eq!(c.queued(), 0);
+}
+
+#[test]
+fn a_taken_talk_key_waits_for_the_roundup_while_gaming() {
+    let mut c = core_with_voice();
+    c.handle(Input::Gaming(true), 0);
+    c.handle(
+        Input::TalkKeyTaken {
+            hotkey: "F9".into(),
+        },
+        100,
+    );
+    let fx = c.tick(TALK_KEY_WARN_DELAY_MS + 100);
+    assert!(!has(&fx, &Effect::CreateBody), "nothing shows while gaming");
+    assert_eq!(c.queued(), 1);
+    c.handle(Input::Gaming(false), 60_000);
+    c.tick(60_000 + ROUNDUP_GRACE_MS);
+    let fx = ready(&mut c, 64_000);
+    assert_eq!(shows(&fx), vec![TALK_KEY_TAKEN]);
+}
+
+// ---- the brain (standalone plan, milestone 1) ----
+
+fn brain_core() -> Core {
+    let mut c = core().with_brain(true);
+    c.start(0);
+    c.handle(
+        Input::Voice(VoiceEvent::Ready {
+            info: serde_json::Map::new(),
+        }),
+        0,
+    );
+    c
+}
+
+/// Hold the talk key, say `text`, let go; returns the effects of the final `heard`, with
+/// the body ready.
+fn say_to_him(c: &mut Core, text: &str, now: u64) -> Vec<Effect> {
+    c.handle(Input::Hotkey(true), now);
+    ready(c, now + 10);
+    c.handle(Input::Hotkey(false), now + 1_000);
+    c.handle(
+        Input::Voice(VoiceEvent::Heard {
+            text: text.into(),
+            is_final: true,
+        }),
+        now + 1_500,
+    )
+}
+
+fn reply(c: &mut Core, turn: u64, r: Reply, now: u64) -> Vec<Effect> {
+    c.handle(Input::Reply { turn, reply: r }, now)
+}
+
+fn slate_reply(fx: &[Effect]) -> Vec<String> {
+    fx.iter()
+        .filter_map(|e| match e {
+            Effect::Emit(BodyEvent::ReplyDelta { text, .. }) => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn heard_text_goes_to_the_brain_at_once() {
+    let mut c = brain_core();
+    let fx = say_to_him(&mut c, "what is seventeen times three", 0);
+    assert!(has(
+        &fx,
+        &Effect::Ask {
+            turn: 1,
+            text: "what is seventeen times three".into(),
+            origin: Origin::Voice
+        }
+    ));
+    assert!(has(
+        &fx,
+        &Effect::Emit(BodyEvent::ReplyStart {
+            id: "reply-1".into()
+        })
+    ));
+    assert_eq!(c.talk(), &Talk::Asking { turn: 1 });
+    // No 2-second wait and no send to Orca.
+    let fx = c.tick(1_500 + SEND_DELAY_MS);
+    assert!(!fx.iter().any(|e| matches!(e, Effect::Forward { .. })));
+}
+
+#[test]
+fn the_answer_streams_to_the_slate_and_to_the_voice_a_sentence_at_a_time() {
+    let mut c = brain_core();
+    say_to_him(&mut c, "what is seventeen times three", 0);
+    let fx = reply(
+        &mut c,
+        1,
+        Reply::Delta("Seventeen times three is f".into()),
+        2_000,
+    );
+    assert_eq!(slate_reply(&fx), ["Seventeen times three is"]);
+    assert_eq!(speaks(&fx), 0);
+    let fx = reply(&mut c, 1, Reply::Delta("ifty-one. The".into()), 2_100);
+    assert_eq!(slate_reply(&fx), ["Seventeen times three is fifty-one."]);
+    assert_eq!(spoken(&fx), ["Seventeen times three is fifty-one."]);
+    let fx = reply(
+        &mut c,
+        1,
+        Reply::Delta(" Omnissiah approves.".into()),
+        2_200,
+    );
+    assert_eq!(speaks(&fx), 0, "the last sentence waits for the end");
+    let fx = reply(&mut c, 1, Reply::Done, 2_300);
+    assert_eq!(
+        slate_reply(&fx),
+        ["Seventeen times three is fifty-one. The Omnissiah approves."]
+    );
+    assert_eq!(spoken(&fx), ["The Omnissiah approves."]);
+    assert!(has(
+        &fx,
+        &Effect::Emit(BodyEvent::ReplyEnd {
+            id: "reply-1".into()
+        })
+    ));
+    assert_eq!(c.talk(), &Talk::Idle);
+    // Held while spoken, then hidden a hold after the voice ends.
+    c.handle(
+        Input::Voice(VoiceEvent::SpeakStart {
+            id: "reply-1-2".into(),
+        }),
+        2_400,
+    );
+    assert!(c.tick(2_300 + HOLD).is_empty(), "still speaking");
+    c.handle(
+        Input::Voice(VoiceEvent::SpeakEnd {
+            id: "reply-1-2".into(),
+        }),
+        5_000,
+    );
+    let fx = c.tick(5_000 + HOLD);
+    assert!(has(&fx, &Effect::Emit(BodyEvent::Hide)));
+}
+
+#[test]
+fn text_only_and_mute_answer_without_sound() {
+    for t in [Toggle::TextOnly, Toggle::Mute] {
+        let mut c = brain_core();
+        c.handle(Input::Toggle(t), 0);
+        say_to_him(&mut c, "what is seventeen times three", 0);
+        let fx = reply(
+            &mut c,
+            1,
+            Reply::Delta("Seventeen times three is fifty-one. Yes".into()),
+            2_000,
+        );
+        assert_eq!(speaks(&fx), 0);
+        assert_eq!(slate_reply(&fx), ["Seventeen times three is fifty-one."]);
+        let fx = reply(&mut c, 1, Reply::Done, 2_100);
+        assert_eq!(speaks(&fx), 0);
+    }
+}
+
+#[test]
+fn talking_over_him_stops_the_answer_and_listens() {
+    let mut c = brain_core();
+    say_to_him(&mut c, "tell me a long story", 0);
+    let fx = reply(
+        &mut c,
+        1,
+        Reply::Delta("Once upon a time in the forge. There".into()),
+        2_000,
+    );
+    assert_eq!(speaks(&fx), 1);
+    let fx = c.handle(Input::Hotkey(true), 2_500);
+    assert!(has(&fx, &Effect::CancelAsk { turn: 1 }));
+    assert!(
+        has(&fx, &Effect::Voice(VoiceCommand::Stop)),
+        "queued sentences are cut"
+    );
+    assert!(has(
+        &fx,
+        &Effect::Voice(VoiceCommand::ListenStart {
+            end: ListenEnd::Manual
+        })
+    ));
+    // What was still on its way is dropped.
+    let fx = reply(&mut c, 1, Reply::Delta(" was a servitor.".into()), 2_600);
+    assert!(fx.is_empty());
+    let fx = reply(&mut c, 1, Reply::Done, 2_700);
+    assert!(fx.is_empty());
+    // The wake word does the same.
+    let mut c = brain_core();
+    say_to_him(&mut c, "tell me a long story", 0);
+    let fx = c.handle(Input::Voice(VoiceEvent::Wake), 2_000);
+    assert!(has(&fx, &Effect::CancelAsk { turn: 1 }));
+    assert!(matches!(c.talk(), Talk::Listening { .. }));
+}
+
+#[test]
+fn dismiss_stops_the_answer() {
+    let mut c = brain_core();
+    say_to_him(&mut c, "tell me a long story", 0);
+    reply(
+        &mut c,
+        1,
+        Reply::Delta("Once upon a time in the forge. There".into()),
+        2_000,
+    );
+    let fx = c.handle(Input::Body(BodyCmd::Dismiss("reply-1".into())), 2_500);
+    assert!(has(&fx, &Effect::CancelAsk { turn: 1 }));
+    assert!(has(&fx, &Effect::Voice(VoiceCommand::Stop)));
+    assert!(has(&fx, &Effect::Emit(BodyEvent::Hide)));
+    assert_eq!(c.talk(), &Talk::Idle);
+}
+
+#[test]
+fn a_game_mid_answer_stops_it_and_he_vanishes() {
+    let mut c = brain_core();
+    say_to_him(&mut c, "tell me a long story", 0);
+    reply(&mut c, 1, Reply::Delta("Once upon a time".into()), 2_000);
+    let fx = c.handle(Input::Gaming(true), 2_500);
+    assert!(has(&fx, &Effect::CancelAsk { turn: 1 }));
+    assert!(has(&fx, &Effect::DestroyBody));
+    assert!(has(&fx, &Effect::KillVoice));
+    assert_eq!(c.talk(), &Talk::Idle);
+    assert!(reply(&mut c, 1, Reply::Done, 2_600).is_empty());
+}
+
+#[test]
+fn a_failed_turn_says_why_in_one_line() {
+    let mut c = brain_core();
+    say_to_him(&mut c, "what is seventeen times three", 0);
+    let fx = reply(
+        &mut c,
+        1,
+        Reply::Failed("My link to Claude is spent until 17:00.".into()),
+        2_000,
+    );
+    assert_eq!(shows(&fx), ["My link to Claude is spent until 17:00."]);
+    assert_eq!(speaks(&fx), 1);
+    assert!(has(
+        &fx,
+        &Effect::Emit(BodyEvent::ReplyEnd {
+            id: "reply-1".into()
+        })
+    ));
+    assert_eq!(c.talk(), &Talk::Idle);
+    // Cut off mid-answer: what was said stays, with a short note, and no second voice.
+    let mut c = brain_core();
+    say_to_him(&mut c, "what is seventeen times three", 0);
+    reply(
+        &mut c,
+        1,
+        Reply::Delta("Seventeen times three is ".into()),
+        2_000,
+    );
+    let fx = reply(
+        &mut c,
+        1,
+        Reply::Failed("My link to Claude broke off.".into()),
+        2_100,
+    );
+    assert!(shows(&fx).is_empty());
+    assert_eq!(speaks(&fx), 0);
+    let s = slate_reply(&fx);
+    assert!(
+        s[0].starts_with("Seventeen times three is") && s[0].contains("broke off"),
+        "{s:?}"
+    );
+}
+
+#[test]
+fn tell_orca_forwards_the_rest_to_the_home_chat() {
+    let mut c = brain_core();
+    say_to_him(&mut c, "Tell Orca, that the build is green", 0);
+    assert!(
+        matches!(c.talk(), Talk::Pending { .. }),
+        "the 2-second cancel window stays"
+    );
+    let fx = c.tick(1_500 + SEND_DELAY_MS);
+    assert!(has(
+        &fx,
+        &Effect::Forward {
+            text: "the build is green".into(),
+            origin: Origin::Voice
+        }
+    ));
+    assert!(!fx.iter().any(|e| matches!(e, Effect::Ask { .. })));
+}
+
+#[test]
+fn tell_orca_is_recognised_only_at_the_start() {
+    assert_eq!(
+        tell_orca("tell Orca start the bake").as_deref(),
+        Some("start the bake")
+    );
+    assert_eq!(
+        tell_orca("  Tell orca: run the tests").as_deref(),
+        Some("run the tests")
+    );
+    assert_eq!(tell_orca("tell orca").as_deref(), Some(""));
+    assert_eq!(tell_orca("tell orcas are whales"), None);
+    assert_eq!(tell_orca("please tell Orca hello"), None);
+    assert_eq!(tell_orca("what is seventeen times three"), None);
+}
+
+#[test]
+fn typed_text_is_forwarded_with_slash_orca_or_tell_orca_and_marked_typed() {
+    for (typed, rest) in [
+        ("/orca run the tests", "run the tests"),
+        ("  /orca   start the bake ", "start the bake"),
+        ("tell Orca the build is green", "the build is green"),
+    ] {
+        let mut c = brain_core();
+        c.handle(
+            Input::Ask {
+                text: typed.into(),
+                origin: Origin::Typed,
+            },
+            0,
+        );
+        assert!(
+            matches!(
+                c.talk(),
+                Talk::Pending {
+                    origin: Origin::Typed,
+                    ..
+                }
+            ),
+            "{typed:?}: the cancel window holds typed forwards too"
+        );
+        let fx = c.tick(SEND_DELAY_MS);
+        assert!(
+            has(
+                &fx,
+                &Effect::Forward {
+                    text: rest.into(),
+                    origin: Origin::Typed
+                }
+            ),
+            "{typed:?}: {fx:?}"
+        );
+    }
+}
+
+#[test]
+fn slash_orca_is_only_for_typed_text_and_only_as_a_word() {
+    assert_eq!(
+        addressed_to_orca("/orca hello", Origin::Typed).as_deref(),
+        Some("hello")
+    );
+    assert_eq!(
+        addressed_to_orca("/orca", Origin::Typed).as_deref(),
+        Some("")
+    );
+    assert_eq!(addressed_to_orca("/orcas hello", Origin::Typed), None);
+    assert_eq!(addressed_to_orca("/orca hello", Origin::Voice), None);
+    assert_eq!(
+        addressed_to_orca("tell orca hello", Origin::Voice).as_deref(),
+        Some("hello")
+    );
+    // Anything else typed goes to the brain, marked typed (the time itself
+    // is answered by the rules, milestone 4).
+    let mut c = brain_core();
+    let fx = c.handle(
+        Input::Ask {
+            text: "what is the capital of France".into(),
+            origin: Origin::Typed,
+        },
+        0,
+    );
+    assert!(
+        fx.iter().any(|e| matches!(
+            e,
+            Effect::Ask {
+                origin: Origin::Typed,
+                ..
+            }
+        )),
+        "{fx:?}"
+    );
+}
+
+#[test]
+fn a_forward_the_plug_in_refused_shows_its_line() {
+    let mut c = brain_core();
+    say_to_him(&mut c, "tell Orca start the bake", 0);
+    c.tick(1_500 + SEND_DELAY_MS);
+    assert_eq!(c.talk(), &Talk::Forwarding);
+    let fx = c.handle(
+        Input::ForwardDone(Err(
+            "Orca is not running, so that did not reach the Home Chat.".into(),
+        )),
+        3_600,
+    );
+    assert_eq!(c.talk(), &Talk::Idle);
+    assert_eq!(
+        shows(&fx),
+        vec!["Orca is not running, so that did not reach the Home Chat."]
+    );
+}
+
+#[test]
+fn with_the_brain_off_everything_goes_to_orca_as_before() {
+    let mut c = core_with_voice();
+    say_to_him(&mut c, "what is seventeen times three", 0);
+    let fx = c.tick(1_500 + SEND_DELAY_MS);
+    assert!(has(
+        &fx,
+        &Effect::Forward {
+            text: "what is seventeen times three".into(),
+            origin: Origin::Voice
+        }
+    ));
+}
+
+#[test]
+fn a_typed_question_takes_the_same_route() {
+    let mut c = brain_core();
+    let fx = c.handle(
+        Input::Ask {
+            text: "what is seventeen times three".into(),
+            origin: Origin::Voice,
+        },
+        0,
+    );
+    assert!(has(&fx, &Effect::CreateBody));
+    assert!(has(
+        &fx,
+        &Effect::Ask {
+            turn: 1,
+            text: "what is seventeen times three".into(),
+            origin: Origin::Voice
+        }
+    ));
+    let fx = ready(&mut c, 100);
+    assert_eq!(heard_on_slate(&fx), ["what is seventeen times three"]);
+    assert!(has(
+        &fx,
+        &Effect::Emit(BodyEvent::ReplyStart {
+            id: "reply-1".into()
+        })
+    ));
+    // A second question replaces the first.
+    let fx = c.handle(
+        Input::Ask {
+            text: "never mind that".into(),
+            origin: Origin::Typed,
+        },
+        200,
+    );
+    assert!(has(&fx, &Effect::CancelAsk { turn: 1 }));
+    assert_eq!(c.talk(), &Talk::Asking { turn: 2 });
+    // Nothing while away.
+    c.handle(Input::Gaming(true), 300);
+    let fx = c.handle(
+        Input::Ask {
+            text: "are you there".into(),
+            origin: Origin::Typed,
+        },
+        400,
+    );
+    assert!(!fx.iter().any(|e| matches!(e, Effect::Ask { .. })));
+}
+
+#[test]
+fn updates_wait_while_he_answers() {
+    let mut c = brain_core();
+    say_to_him(&mut c, "what is seventeen times three", 0);
+    let fx = c.handle(
+        Input::Announce(ann(Source::Say, Mood::Done, "Build done.")),
+        2_000,
+    );
+    assert!(shows(&fx).is_empty());
+    reply(&mut c, 1, Reply::Delta("Fifty-one.".into()), 2_100);
+    let fx = reply(&mut c, 1, Reply::Done, 2_200);
+    assert!(shows(&fx).is_empty(), "the answer is still on the slate");
+    // When the answer's hold ends it makes way for the update.
+    let fx = c.tick(2_200 + HOLD);
+    assert!(has(&fx, &Effect::Emit(BodyEvent::Hide)));
+    assert_eq!(shows(&fx), ["Build done."]);
+}
+
+#[test]
+fn secrets_in_an_answer_are_neither_shown_nor_spoken() {
+    let mut c = brain_core();
+    say_to_him(&mut c, "what was that key again", 0);
+    let fx = reply(
+        &mut c,
+        1,
+        Reply::Delta("Your key is sk-ant-api03-abcdefghijklmnopqrstuvwx. Keep it safe.".into()),
+        2_000,
+    );
+    let shown = slate_reply(&fx).concat();
+    let said = spoken(&fx).concat();
+    assert!(
+        !shown.contains("sk-ant") && shown.contains("a key"),
+        "{shown}"
+    );
+    assert!(!said.contains("sk-ant") && said.contains("a key"), "{said}");
+}
+
+#[test]
+fn a_long_first_sentence_still_being_spoken_keeps_the_slate_up() {
+    let mut c = brain_core();
+    say_to_him(&mut c, "describe the forge", 0);
+    reply(
+        &mut c,
+        1,
+        Reply::Delta("The forge is a long and holy place of work. Then".into()),
+        2_000,
+    );
+    // The voice starts before the answer has finished arriving.
+    c.handle(
+        Input::Voice(VoiceEvent::SpeakStart {
+            id: "reply-1-1".into(),
+        }),
+        2_200,
+    );
+    reply(&mut c, 1, Reply::Done, 2_500);
+    assert_eq!(
+        c.next_wake().filter(|t| *t <= 2_500 + HOLD),
+        None,
+        "no hide while speaking"
+    );
+    assert!(!has(&c.tick(2_500 + HOLD), &Effect::Emit(BodyEvent::Hide)));
+    c.handle(
+        Input::Voice(VoiceEvent::SpeakEnd {
+            id: "reply-1-1".into(),
+        }),
+        20_000,
+    );
+    assert!(has(&c.tick(20_000 + HOLD), &Effect::Emit(BodyEvent::Hide)));
+    // And if the voice service dies mid-sentence the slate still goes.
+    let mut c = brain_core();
+    say_to_him(&mut c, "describe the forge", 0);
+    reply(
+        &mut c,
+        1,
+        Reply::Delta("The forge is a long and holy place of work. Then".into()),
+        2_000,
+    );
+    c.handle(
+        Input::Voice(VoiceEvent::SpeakStart {
+            id: "reply-1-1".into(),
+        }),
+        2_200,
+    );
+    reply(&mut c, 1, Reply::Done, 2_500);
+    c.handle(Input::VoiceExited { crashed: true }, 3_000);
+    assert!(has(&c.tick(3_000 + HOLD), &Effect::Emit(BodyEvent::Hide)));
+}
+
+// ---- the chat panel (standalone plan, milestone 3) ----
+
+fn to_panel(fx: &[Effect]) -> Vec<&BodyEvent> {
+    fx.iter()
+        .filter_map(|e| match e {
+            Effect::ToPanel(ev) => Some(ev),
+            _ => None,
+        })
+        .collect()
+}
+
+fn typed(c: &mut Core, text: &str, now: u64) -> Vec<Effect> {
+    c.handle(
+        Input::Ask {
+            text: text.into(),
+            origin: Origin::Typed,
+        },
+        now,
+    )
+}
+
+#[test]
+fn the_panel_opens_from_the_tray_the_key_and_the_character() {
+    let mut c = brain_core();
+    assert!(!c.panel_open());
+    let fx = c.handle(Input::Panel(PanelIn::Open), 0);
+    assert_eq!(fx, vec![Effect::OpenPanel]);
+    assert!(c.panel_open());
+    // Open again brings it forward (the shell focuses the window that is there).
+    assert_eq!(
+        c.handle(Input::Panel(PanelIn::Open), 10),
+        vec![Effect::OpenPanel]
+    );
+    // The chat key toggles.
+    assert_eq!(
+        c.handle(Input::Panel(PanelIn::Toggle), 20),
+        vec![Effect::ClosePanel]
+    );
+    assert!(!c.panel_open());
+    assert_eq!(
+        c.handle(Input::Panel(PanelIn::Toggle), 30),
+        vec![Effect::OpenPanel]
+    );
+    // The owner closed it (Esc, the window's close): nothing more to do.
+    assert!(c.handle(Input::Panel(PanelIn::Closed), 40).is_empty());
+    assert!(!c.panel_open());
+    // A click on the character opens it (it shows the last updates too).
+    let fx = c.handle(Input::Body(BodyCmd::OpenHistory), 50);
+    assert!(has(&fx, &Effect::OpenPanel));
+    assert!(!fx.iter().any(|e| matches!(e, Effect::CreateBody)));
+}
+
+#[test]
+fn the_panel_never_opens_while_away_and_goes_with_the_body() {
+    let mut c = brain_core();
+    c.handle(Input::Panel(PanelIn::Open), 0);
+    let fx = c.handle(Input::Gaming(true), 100);
+    assert!(has(&fx, &Effect::ClosePanel));
+    assert!(!c.panel_open());
+    assert!(c.handle(Input::Panel(PanelIn::Open), 200).is_empty());
+    assert!(c.handle(Input::Panel(PanelIn::Toggle), 300).is_empty());
+    c.handle(Input::Gaming(false), 400);
+    c.handle(Input::Pause(PauseKind::UntilResumed), 500);
+    assert!(c.handle(Input::Panel(PanelIn::Open), 600).is_empty());
+    c.handle(Input::Resume, 700);
+    assert_eq!(
+        c.handle(Input::Panel(PanelIn::Open), 800),
+        vec![Effect::OpenPanel]
+    );
+    let fx = c.handle(Input::Pause(PauseKind::Hour), 900);
+    assert!(has(&fx, &Effect::ClosePanel));
+}
+
+#[test]
+fn a_typed_question_streams_into_the_panel_at_once() {
+    let mut c = brain_core();
+    c.handle(Input::Panel(PanelIn::Open), 0);
+    let fx = typed(&mut c, "what is seventeen times three", 100);
+    // The body is still being made, but the panel has the question and the start now.
+    assert!(has(&fx, &Effect::CreateBody));
+    assert_eq!(
+        to_panel(&fx),
+        [
+            &BodyEvent::Heard {
+                text: "what is seventeen times three".into(),
+                is_final: true
+            },
+            &BodyEvent::ReplyStart {
+                id: "reply-1".into()
+            }
+        ]
+    );
+    let fx = reply(&mut c, 1, Reply::Delta("Fifty-one, ".into()), 900);
+    assert_eq!(
+        to_panel(&fx),
+        [&BodyEvent::ReplyDelta {
+            id: "reply-1".into(),
+            text: "Fifty-one,".into()
+        }]
+    );
+    let fx = ready(&mut c, 1_000);
+    assert!(
+        to_panel(&fx).is_empty(),
+        "the body's queued events are not sent to the panel twice"
+    );
+    let fx = reply(&mut c, 1, Reply::Done, 1_100);
+    assert!(to_panel(&fx).contains(&&BodyEvent::ReplyEnd {
+        id: "reply-1".into()
+    }));
+    // Hide, levels and speech marks are the body's alone.
+    let fx = c.tick(1_100 + HOLD);
+    assert!(has(&fx, &Effect::Emit(BodyEvent::Hide)));
+    assert!(to_panel(&fx).is_empty());
+}
+
+#[test]
+fn nothing_goes_to_a_closed_panel() {
+    let mut c = brain_core();
+    let fx = typed(&mut c, "what is seventeen times three", 100);
+    assert!(to_panel(&fx).is_empty());
+    let fx = c.handle(
+        Input::Announce(ann(Source::Say, Mood::Done, "Build passed.")),
+        200,
+    );
+    assert!(to_panel(&fx).is_empty());
+}
+
+#[test]
+fn announcements_and_heard_words_show_in_the_panel() {
+    let mut c = brain_core();
+    c.handle(Input::Panel(PanelIn::Open), 0);
+    c.handle(
+        Input::Announce(ann(Source::Say, Mood::Done, "Build passed.")),
+        100,
+    );
+    let fx = ready(&mut c, 200);
+    // Shown on the body only once it is ready; the panel got it when it was shown.
+    assert_eq!(shows(&fx), vec!["Build passed."]);
+    let fx = c.handle(Input::Body(BodyCmd::Hidden), 15_000);
+    assert!(to_panel(&fx).is_empty());
+    let fx = c.handle(
+        Input::Announce(ann(Source::Say, Mood::Info, "Second.")),
+        30_000,
+    );
+    assert_eq!(to_panel(&fx).len(), 1);
+    c.handle(Input::Body(BodyCmd::Hidden), 45_000);
+    // Partial words stay on the slate; the final ones reach the panel.
+    c.handle(Input::Hotkey(true), 50_000);
+    let fx = c.handle(
+        Input::Voice(VoiceEvent::Heard {
+            text: "what is".into(),
+            is_final: false,
+        }),
+        50_500,
+    );
+    assert!(to_panel(&fx).is_empty());
+    c.handle(Input::Hotkey(false), 51_000);
+    let fx = c.handle(
+        Input::Voice(VoiceEvent::Heard {
+            text: "what is the time".into(),
+            is_final: true,
+        }),
+        51_500,
+    );
+    assert!(to_panel(&fx).contains(&&BodyEvent::Heard {
+        text: "what is the time".into(),
+        is_final: true
+    }));
+}
+
+#[test]
+fn typed_answers_are_silent_unless_speak_replies_is_on() {
+    let mut c = brain_core();
+    c.handle(Input::Panel(PanelIn::Open), 0);
+    typed(&mut c, "what is seventeen times three", 100);
+    ready(&mut c, 200);
+    let fx = reply(&mut c, 1, Reply::Delta("Fifty-one. It is. ".into()), 300);
+    assert_eq!(speaks(&fx), 0, "typed: text only by default");
+    reply(&mut c, 1, Reply::Done, 400);
+    // A spoken question is still answered aloud.
+    let fx = say_to_him(&mut c, "and times four", 1_000);
+    assert!(has(
+        &fx,
+        &Effect::Ask {
+            turn: 2,
+            text: "and times four".into(),
+            origin: Origin::Voice
+        }
+    ));
+    let fx = reply(&mut c, 2, Reply::Delta("Sixty-eight. Yes. ".into()), 3_000);
+    assert_eq!(speaks(&fx), 1);
+    reply(&mut c, 2, Reply::Done, 3_100);
+    // Speak replies on: typed answers are spoken too.
+    c.handle(Input::Panel(PanelIn::SpeakReplies(true)), 4_000);
+    typed(&mut c, "and times five", 4_100);
+    let fx = reply(&mut c, 3, Reply::Delta("Eighty-five. Yes. ".into()), 4_200);
+    assert_eq!(speaks(&fx), 1);
+    // Turned off mid-answer: he stops.
+    let fx = c.handle(Input::Panel(PanelIn::SpeakReplies(false)), 4_300);
+    assert!(has(&fx, &Effect::Voice(VoiceCommand::Stop)));
+    let fx = reply(&mut c, 3, Reply::Delta("More. ".into()), 4_400);
+    assert_eq!(speaks(&fx), 0);
+    // The setting at start.
+    let c = brain_core().with_speak_typed(true);
+    assert!(c.speak_typed);
+}
+
+#[test]
+fn an_unused_panel_closes_by_itself() {
+    let mut c = brain_core();
+    c.handle(Input::Panel(PanelIn::Open), 0);
+    c.handle(Input::Panel(PanelIn::Focus(true)), 100);
+    assert_eq!(c.next_wake(), None, "never while it has the keyboard");
+    c.handle(Input::Panel(PanelIn::Focus(false)), 1_000);
+    assert_eq!(c.next_wake(), Some(1_000 + PANEL_IDLE_MS));
+    // Back to it: the clock stops.
+    c.handle(Input::Panel(PanelIn::Focus(true)), 2_000);
+    assert_eq!(c.next_wake(), None);
+    c.handle(Input::Panel(PanelIn::Focus(false)), 3_000);
+    // An update shown in it counts as use.
+    c.handle(
+        Input::Announce(ann(Source::Say, Mood::Done, "Build passed.")),
+        4_000,
+    );
+    ready(&mut c, 4_100);
+    c.handle(Input::Body(BodyCmd::Hidden), 15_000);
+    assert!(
+        !has(&c.tick(3_000 + PANEL_IDLE_MS), &Effect::ClosePanel),
+        "pushed back by the update"
+    );
+    let fx = c.tick(4_000 + PANEL_IDLE_MS);
+    assert!(has(&fx, &Effect::ClosePanel));
+    assert!(!c.panel_open());
+}
+
+#[test]
+fn an_unused_panel_waits_for_an_answer_on_show() {
+    let mut c = brain_core();
+    c.handle(Input::Panel(PanelIn::Open), 0);
+    c.handle(Input::Panel(PanelIn::Focus(false)), 0);
+    typed(&mut c, "tell me a long story", PANEL_IDLE_MS - 10);
+    let fx = c.tick(2 * PANEL_IDLE_MS - 20);
+    assert!(!has(&fx, &Effect::ClosePanel), "the answer is still coming");
+    reply(&mut c, 1, Reply::Done, 2 * PANEL_IDLE_MS);
+    c.tick(2 * PANEL_IDLE_MS + HOLD);
+    let fx = c.tick(4 * PANEL_IDLE_MS);
+    assert!(has(&fx, &Effect::ClosePanel));
+}
+
+// ---- milestone 5: the local model and its mark ----
+
+#[test]
+fn going_away_kills_the_local_model_next_to_the_voice_and_coming_back_allows_it() {
+    let mut c = brain_core();
+    say_to_him(&mut c, "what is seventeen times three", 0);
+    reply(&mut c, 1, Reply::Lane { local: true }, 1_600);
+    reply(&mut c, 1, Reply::Delta("Fifty".into()), 1_700);
+    let fx = c.handle(Input::Gaming(true), 2_000);
+    // The turn is cancelled first, then the voice and the local model are killed.
+    let at = |want: &Effect| fx.iter().position(|e| e == want);
+    let cancel = at(&Effect::CancelAsk { turn: 1 }).expect("cancelled");
+    let voice = at(&Effect::KillVoice).expect("voice killed");
+    let local = at(&Effect::LocalModel(LocalCtl::Unload)).expect("local model killed");
+    let plugins = at(&Effect::Plugins(PluginCtl::Pause)).expect("plug-ins paused");
+    assert!(cancel < local && voice < local && local < plugins, "{fx:?}");
+    // Paused on top of gaming: still away, nothing new.
+    let fx = c.handle(Input::Pause(PauseKind::UntilResumed), 3_000);
+    assert!(!has(&fx, &Effect::LocalModel(LocalCtl::Allow)));
+    c.handle(Input::Resume, 3_500);
+    let fx = c.handle(Input::Gaming(false), 4_000);
+    assert!(has(&fx, &Effect::LocalModel(LocalCtl::Allow)));
+    // The user's pause does the same.
+    let fx = c.handle(Input::Pause(PauseKind::Hour), 5_000);
+    assert!(has(&fx, &Effect::LocalModel(LocalCtl::Unload)));
+}
+
+#[test]
+fn the_local_model_starts_forbidden_when_he_starts_away() {
+    let mut c = core().with_pause(true);
+    let fx = c.start(0);
+    assert!(has(&fx, &Effect::LocalModel(LocalCtl::Unload)));
+    assert!(!has(&fx, &Effect::LocalModel(LocalCtl::Allow)));
+    let mut c = core();
+    assert!(has(&c.start(0), &Effect::LocalModel(LocalCtl::Allow)));
+}
+
+#[test]
+fn a_local_answer_carries_a_mark_on_the_slate_but_not_in_the_voice() {
+    let mut c = brain_core();
+    say_to_him(&mut c, "what is seventeen times three", 0);
+    // Claude was tried first, then the router fell to the local model.
+    reply(&mut c, 1, Reply::Lane { local: false }, 1_600);
+    reply(&mut c, 1, Reply::Lane { local: true }, 1_700);
+    let fx = reply(
+        &mut c,
+        1,
+        Reply::Delta("My link to Claude is not answering, so this is local thought. Fif".into()),
+        2_000,
+    );
+    assert_eq!(
+        slate_reply(&fx),
+        ["(local) My link to Claude is not answering, so this is local thought."]
+    );
+    assert_eq!(
+        spoken(&fx),
+        ["My link to Claude is not answering, so this is local thought."]
+    );
+    let fx = reply(&mut c, 1, Reply::Delta("ty-one.".into()), 2_100);
+    assert!(slate_reply(&fx).is_empty(), "the last word waits");
+    let fx = reply(&mut c, 1, Reply::Done, 2_200);
+    assert_eq!(
+        slate_reply(&fx),
+        ["(local) My link to Claude is not answering, so this is local thought. Fifty-one."]
+    );
+    assert_eq!(spoken(&fx), ["Fifty-one."]);
+    // A local answer cut off keeps its mark and says which link broke.
+    let mut c = brain_core();
+    say_to_him(&mut c, "tell me a story", 0);
+    reply(&mut c, 1, Reply::Lane { local: true }, 1_600);
+    reply(&mut c, 1, Reply::Delta("Once upon a time ".into()), 2_000);
+    let fx = reply(&mut c, 1, Reply::Failed("x".into()), 2_100);
+    let s = slate_reply(&fx);
+    assert!(
+        s[0].starts_with("(local) Once upon a time") && s[0].ends_with("(local thought broke off)"),
+        "{s:?}"
+    );
+    // A Claude answer has no mark.
+    let mut c = brain_core();
+    say_to_him(&mut c, "what is seventeen times three", 0);
+    reply(&mut c, 1, Reply::Lane { local: false }, 1_600);
+    let fx = reply(&mut c, 1, Reply::Delta("Fifty-one. ".into()), 2_000);
+    assert_eq!(slate_reply(&fx), ["Fifty-one."]);
+}
+
+// ---- the merge of milestones 3, 4 and 5 ----
+
+#[test]
+fn a_typed_question_from_the_panel_goes_through_the_rules_like_speech() {
+    let mut c = brain_core();
+    c.handle(Input::Panel(PanelIn::Open), 0);
+    let fx = typed(&mut c, "set a timer for 10 minutes", 100);
+    assert!(
+        !fx.iter().any(|e| matches!(e, Effect::Ask { .. })),
+        "answered by the rules, no model: {fx:?}"
+    );
+    assert!(has(&fx, &Effect::RemindersChanged));
+    assert!(
+        to_panel(&fx).iter().any(|e| matches!(
+            e,
+            BodyEvent::ReplyDelta { text, .. } if text.starts_with("Timer set for 10 minutes")
+        )),
+        "{fx:?}"
+    );
+    assert_eq!(speaks(&fx), 0, "a typed rule answer is text only");
+    // Anything the rules do not take still asks the brain.
+    let fx = typed(&mut c, "what is the capital of France", 30_000);
+    assert!(fx.iter().any(|e| matches!(
+        e,
+        Effect::Ask {
+            origin: Origin::Typed,
+            ..
+        }
+    )));
+}
+
+// ---- the panel's status line and Forget (after the merge) ----
+
+fn lane_notes(fx: &[Effect]) -> Vec<(String, AnswerLane)> {
+    fx.iter()
+        .filter_map(|e| match e {
+            Effect::PanelNote(PanelNote::Lane { id, lane }) => Some((id.clone(), *lane)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn each_answer_tells_the_panel_which_lane_gave_it() {
+    let mut c = brain_core();
+    c.handle(Input::Panel(PanelIn::Open), 0);
+    // The rules: no model.
+    let fx = typed(&mut c, "set a timer for 10 minutes", 100);
+    assert_eq!(lane_notes(&fx), [("reply-1".to_owned(), AnswerLane::Rules)]);
+    // A brain turn: Claude first, then the router falls to the local model.
+    typed(&mut c, "what is the capital of France", 30_000);
+    let fx = reply(&mut c, 2, Reply::Lane { local: false }, 30_100);
+    assert_eq!(
+        lane_notes(&fx),
+        [("reply-2".to_owned(), AnswerLane::Claude)]
+    );
+    let fx = reply(&mut c, 2, Reply::Lane { local: true }, 30_200);
+    assert_eq!(lane_notes(&fx), [("reply-2".to_owned(), AnswerLane::Local)]);
+    reply(&mut c, 2, Reply::Done, 30_300);
+    // A spoken question answered by Claude says so too.
+    let fx = say_to_him(&mut c, "and of Spain", 60_000);
+    assert!(
+        lane_notes(&fx).is_empty(),
+        "not known until the router picks"
+    );
+    let fx = reply(&mut c, 3, Reply::Lane { local: false }, 61_000);
+    assert_eq!(
+        lane_notes(&fx),
+        [("reply-3".to_owned(), AnswerLane::Claude)]
+    );
+}
+
+#[test]
+fn forget_everything_clears_the_panel_before_saying_so() {
+    let mut c = brain_core();
+    c.handle(Input::Panel(PanelIn::Open), 0);
+    typed(&mut c, "what is the capital of France", 100);
+    reply(&mut c, 1, Reply::Lane { local: false }, 200);
+    reply(&mut c, 1, Reply::Done, 300);
+    let fx = c.handle(Input::Forget, 1_000);
+    let at = |want: &dyn Fn(&Effect) -> bool| fx.iter().position(want);
+    let forgot = at(&|e| *e == Effect::Forget).expect("forgotten on disk");
+    let cleared = at(&|e| *e == Effect::PanelNote(PanelNote::Forgotten)).expect("panel cleared");
+    let said = at(&|e| matches!(e, Effect::ToPanel(BodyEvent::ReplyStart { .. })))
+        .expect("the confirmation reaches the panel");
+    assert!(forgot < cleared && cleared < said, "{fx:?}");
+    assert_eq!(lane_notes(&fx), [("reply-2".to_owned(), AnswerLane::Rules)]);
 }

@@ -8,7 +8,8 @@
 //!   ms-voice-probe wake --secs 10 --kill           kill the service with the microphone open
 //!
 //! Options: --voice NAME (default: the service's, magos-deep-3), --repo DIR (default: found
-//! from the current folder), --uv PATH, --verbose (print the service's log lines).
+//! from the current folder), --uv PATH, --installed DIR (an installed copy: its own Python,
+//! voice folder and models), --verbose (print the service's log lines).
 //! Exit code 0 when everything worked and no service process was left behind.
 
 use std::path::{Path, PathBuf};
@@ -22,7 +23,7 @@ use ms_voice_client::{
 };
 
 const USAGE: &str =
-    "usage: ms-voice-probe [--voice NAME] [--repo DIR] [--uv PATH] [--verbose] <command>
+    "usage: ms-voice-probe [--voice NAME] [--repo DIR | --installed DIR] [--uv PATH] [--verbose] <command>
   speak [--kill] \"<text>\"   speak one line and report the time to first sound
   listen [--manual SECS]     listen once and print what was heard
   wake [--secs N] [--kill]   turn the wake word on for N seconds (default 60);
@@ -40,6 +41,7 @@ struct Args {
     voice: Option<String>,
     repo: Option<PathBuf>,
     uv: Option<PathBuf>,
+    installed: Option<PathBuf>,
     verbose: bool,
     command: String,
     text: Option<String>,
@@ -61,6 +63,7 @@ fn parse_args() -> Result<Args, String> {
             "--voice" => a.voice = Some(value("--voice")?),
             "--repo" => a.repo = Some(value("--repo")?.into()),
             "--uv" => a.uv = Some(value("--uv")?.into()),
+            "--installed" => a.installed = Some(value("--installed")?.into()),
             "--verbose" | "-v" => a.verbose = true,
             "--kill" => a.kill = true,
             "--manual" => {
@@ -423,6 +426,12 @@ fn main() -> ExitCode {
         log::set_max_level(log::LevelFilter::Info);
     }
 
+    if let Some(dir) = args.installed.clone() {
+        let mut config = VoiceConfig::for_install(&dir);
+        config.voice = args.voice.clone();
+        println!("installed copy {} · its own Python", dir.display());
+        return run_with(config, &args);
+    }
     let repo = args
         .repo
         .clone()
@@ -449,7 +458,11 @@ fn main() -> ExitCode {
             .as_deref()
             .unwrap_or(&format!("(service default, {DEFAULT_VOICE})"))
     );
+    run_with(config, &args)
+}
 
+/// Starts the service with `config` and runs the command.
+fn run_with(config: VoiceConfig, args: &Args) -> ExitCode {
     let (tx, rx) = mpsc::channel();
     let tx2 = tx.clone();
     let t0 = Instant::now();

@@ -3,6 +3,11 @@
 //! design section 2). By default that is the second monitor, falling back to the main one
 //! when only one is plugged in (`monitor` setting). Created on demand and destroyed
 //! outright, so no WebView2 renderer exists while it is gone.
+//!
+//! The owner can also drag the body anywhere and resize it from its corner grips. The spot is remembered per monitor (`placed_on`, `places`);
+//! while that monitor is unplugged the configured corner on the main monitor is used. The
+//! page is zoomed by the size, so it always lays out at 360x420 CSS pixels and everything
+//! scales together.
 
 use ms_protocol::BODY_WINDOW_LABEL;
 use tauri::{
@@ -10,7 +15,7 @@ use tauri::{
     WebviewWindowBuilder,
 };
 
-use crate::settings::{Corner, MonitorChoice};
+use crate::settings::{Corner, MAX_SIZE, MIN_SIZE, MonitorChoice, Settings, Spot};
 
 /// Window size in logical pixels at size 1.0.
 pub const WIDTH: f64 = 360.0;
@@ -20,7 +25,7 @@ pub const MARGIN: f64 = 0.0;
 
 /// WebView2 command-line switches that keep the body's browser off the network. Nothing
 /// goes online, and our page cannot ask to (CSP `default-src 'self'`), but WebView2's own
-/// services did, each one seen on this PC and each switch checked to stop it:
+/// services did, each one seen on the PC and each switch checked to stop it:
 ///
 /// - `msOneAuthWAM` and `msForceOneAuthWAM` (both needed; either alone is not enough):
 ///   the browser process loads OneAuth, takes a Windows-account token and fetches the
@@ -50,6 +55,8 @@ pub struct Placement {
     pub y: f64,
     pub width: f64,
     pub height: f64,
+    /// The size setting it was made from: also the page's zoom.
+    pub size: f64,
 }
 
 /// A corner of a work area given in physical pixels, converted to logical pixels.
@@ -80,6 +87,7 @@ pub fn place(
         y,
         width: w,
         height: h,
+        size,
     }
 }
 
@@ -107,6 +115,186 @@ pub struct Screen {
     pub work_w: u32,
     pub work_h: u32,
     pub scale: f64,
+}
+
+impl Screen {
+    /// The work area in logical pixels: `(left, top, width, height)`.
+    fn logical(&self) -> (f64, f64, f64, f64) {
+        (
+            self.work_x as f64 / self.scale,
+            self.work_y as f64 / self.scale,
+            self.work_w as f64 / self.scale,
+            self.work_h as f64 / self.scale,
+        )
+    }
+
+    /// Squared distance from a physical point to this work area (0 inside it).
+    fn distance2(&self, x: f64, y: f64) -> f64 {
+        let (l, t) = (self.work_x as f64, self.work_y as f64);
+        let (r, b) = (l + self.work_w as f64, t + self.work_h as f64);
+        let dx = (l - x).max(0.0).max(x - r);
+        let dy = (t - y).max(0.0).max(y - b);
+        dx * dx + dy * dy
+    }
+}
+
+/// A dragged-to spot on a monitor, kept fully inside its work area.
+pub fn spot_place(spot: Spot, s: &Screen) -> Placement {
+    let size = spot.size.clamp(MIN_SIZE, MAX_SIZE);
+    let (l, t, ww, wh) = s.logical();
+    let (w, h) = ((WIDTH * size).round(), (HEIGHT * size).round());
+    Placement {
+        x: (l + spot.x.clamp(0.0, (ww - w).max(0.0))).round(),
+        y: (t + spot.y.clamp(0.0, (wh - h).max(0.0))).round(),
+        width: w,
+        height: h,
+        size,
+    }
+}
+
+/// The spot a placement is at on its monitor.
+pub fn spot_of(p: &Placement, s: &Screen) -> Spot {
+    let (l, t, _, _) = s.logical();
+    Spot {
+        x: p.x - l,
+        y: p.y - t,
+        size: p.size,
+    }
+}
+
+/// The monitor a window with this physical rectangle is on: the one holding its centre,
+/// else the nearest.
+pub fn screen_of(screens: &[Screen], x: i32, y: i32, w: u32, h: u32) -> Option<usize> {
+    let (cx, cy) = (x as f64 + w as f64 / 2.0, y as f64 + h as f64 / 2.0);
+    (0..screens.len()).min_by(|&a, &b| {
+        screens[a]
+            .distance2(cx, cy)
+            .total_cmp(&screens[b].distance2(cx, cy))
+    })
+}
+
+/// A window's physical rectangle as a placement on monitor `s`, with the size its width
+/// gives.
+pub fn placement_from_physical(x: i32, y: i32, w: u32, h: u32, s: &Screen) -> Placement {
+    let width = w as f64 / s.scale;
+    Placement {
+        x: x as f64 / s.scale,
+        y: y as f64 / s.scale,
+        width,
+        height: h as f64 / s.scale,
+        size: (width / WIDTH).clamp(MIN_SIZE, MAX_SIZE),
+    }
+}
+
+/// Where the body goes with these settings: the spot it was dragged to if its monitor is
+/// plugged in; with that monitor gone, the configured corner on the main monitor; with no
+/// spot, the configured monitor and corner. `None` only for no monitors.
+pub fn choose_place(s: &Settings, screens: &[Screen]) -> Option<(usize, Placement)> {
+    let corner_on = |i: usize| {
+        let sc = &screens[i];
+        place(
+            s.corner, s.size, sc.work_x, sc.work_y, sc.work_w, sc.work_h, sc.scale,
+        )
+    };
+    if let Some((name, spot)) = s.placed() {
+        if let Some(i) = screens
+            .iter()
+            .position(|sc| sc.name.eq_ignore_ascii_case(name))
+        {
+            return Some((i, spot_place(spot, &screens[i])));
+        }
+        let i = choose(&MonitorChoice::Main, screens)?;
+        return Some((i, corner_on(i)));
+    }
+    let i = choose(&s.monitor, screens)?;
+    Some((i, corner_on(i)))
+}
+
+/// The side of its monitor a placement is on (the body mirrors its slide-in and buttons).
+pub fn side_of(p: &Placement, s: &Screen) -> ms_protocol::Side {
+    let (l, _, ww, _) = s.logical();
+    if p.x + p.width / 2.0 < l + ww / 2.0 {
+        ms_protocol::Side::Left
+    } else {
+        ms_protocol::Side::Right
+    }
+}
+
+/// A resize grip: the corner of the window it sits in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Grip {
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+impl Grip {
+    /// From the body's `resize_start` argument.
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "tl" => Grip::TopLeft,
+            "tr" => Grip::TopRight,
+            "bl" => Grip::BottomLeft,
+            "br" => Grip::BottomRight,
+            _ => return None,
+        })
+    }
+}
+
+/// A physical rectangle: `(x, y, width, height)`.
+pub type Rect = (i32, i32, u32, u32);
+
+/// The window while a grip is dragged: the opposite corner stays put, the proportions are
+/// kept and the size stays in range. `start` is the window's physical rectangle when the
+/// grip was pressed, `size0` its size, `cursor0` where the cursor was then and `scale` the
+/// monitor's scale factor. Returns the new size and physical rectangle.
+pub fn resize(
+    start: Rect,
+    size0: f64,
+    scale: f64,
+    grip: Grip,
+    cursor0: (f64, f64),
+    cursor: (f64, f64),
+) -> (f64, Rect) {
+    let (x0, y0) = (start.0 as f64, start.1 as f64);
+    let (x1, y1) = (x0 + start.2 as f64, y0 + start.3 as f64);
+    let (ax, ay) = match grip {
+        Grip::BottomRight => (x0, y0),
+        Grip::TopLeft => (x1, y1),
+        Grip::TopRight => (x0, y1),
+        Grip::BottomLeft => (x1, y0),
+    };
+    // How far the cursor is from the fixed corner now, against when the grip was pressed,
+    // on each axis; the average keeps the proportions.
+    let ratio = |now: f64, then: f64, anchor: f64| {
+        let d0 = (then - anchor).abs();
+        if d0 < 1.0 {
+            1.0
+        } else {
+            (now - anchor).abs() / d0
+        }
+    };
+    let f = (ratio(cursor.0, cursor0.0, ax) + ratio(cursor.1, cursor0.1, ay)) / 2.0;
+    let size = (size0 * f).clamp(MIN_SIZE, MAX_SIZE);
+    let (w, h) = (WIDTH * size * scale, HEIGHT * size * scale);
+    let x = match grip {
+        Grip::BottomRight | Grip::TopRight => ax,
+        Grip::TopLeft | Grip::BottomLeft => ax - w,
+    };
+    let y = match grip {
+        Grip::BottomRight | Grip::BottomLeft => ay,
+        Grip::TopLeft | Grip::TopRight => ay - h,
+    };
+    (
+        size,
+        (
+            x.round() as i32,
+            y.round() as i32,
+            w.round() as u32,
+            h.round() as u32,
+        ),
+    )
 }
 
 /// The monitor the body goes on. "second" is the first monitor that is not the main one,
@@ -150,20 +338,23 @@ pub fn screens(app: &AppHandle) -> tauri::Result<Vec<Screen>> {
         .collect())
 }
 
-/// Where the body goes right now: the chosen monitor and the placement on it.
-pub fn target(
-    app: &AppHandle,
-    choice: &MonitorChoice,
-    corner: Corner,
-    size: f64,
-) -> tauri::Result<(Screen, Placement)> {
+/// Where the body goes right now: the monitor and the placement on it (see
+/// [`choose_place`]).
+pub fn target(app: &AppHandle, settings: &Settings) -> tauri::Result<(Screen, Placement)> {
     let list = screens(app)?;
-    let i = choose(choice, &list).ok_or(tauri::Error::WindowNotFound)?;
-    let s = list[i].clone();
-    let p = place(
-        corner, size, s.work_x, s.work_y, s.work_w, s.work_h, s.scale,
-    );
-    Ok((s, p))
+    let (i, p) = choose_place(settings, &list).ok_or(tauri::Error::WindowNotFound)?;
+    Ok((list[i].clone(), p))
+}
+
+/// The side the body is on with these settings (its spot's half of the monitor, or the
+/// corner's side).
+pub fn side(app: &AppHandle, settings: &Settings) -> ms_protocol::Side {
+    if settings.placed().is_some()
+        && let Ok((s, p)) = target(app, settings)
+    {
+        return side_of(&p, &s);
+    }
+    settings.corner.side()
 }
 
 /// Moves and sizes the window to the target in physical pixels if it is not there already
@@ -188,6 +379,7 @@ pub fn fit(w: &WebviewWindow, screen: &Screen, p: &Placement) -> tauri::Result<b
     w.set_position(PhysicalPosition::new(x, y))?;
     w.set_size(PhysicalSize::new(width, height))?;
     w.set_position(PhysicalPosition::new(x, y))?;
+    w.set_zoom(p.size)?;
     Ok(true)
 }
 
@@ -197,16 +389,11 @@ pub fn fit(w: &WebviewWindow, screen: &Screen, p: &Placement) -> tauri::Result<b
 /// (`SW_SHOWNOACTIVATE`), and `focusable(false)` gives it `WS_EX_NOACTIVATE` so a click
 /// does not activate it either: typing elsewhere is never interrupted. It starts ignoring
 /// the mouse; the click-through poller turns the mouse on inside the hit regions.
-pub fn create(
-    app: &AppHandle,
-    monitor: &MonitorChoice,
-    corner: Corner,
-    size: f64,
-) -> tauri::Result<WebviewWindow> {
+pub fn create(app: &AppHandle, settings: &Settings) -> tauri::Result<WebviewWindow> {
     if let Some(w) = app.get_webview_window(BODY_WINDOW_LABEL) {
         return Ok(w);
     }
-    let (screen, p) = target(app, monitor, corner, size)?;
+    let (screen, p) = target(app, settings)?;
     let w = WebviewWindowBuilder::new(app, BODY_WINDOW_LABEL, WebviewUrl::App("index.html".into()))
         .title("Machine Spirit")
         .inner_size(p.width, p.height)
@@ -227,6 +414,10 @@ pub fn create(
         .build()?;
     if let Err(e) = w.set_ignore_cursor_events(true) {
         log::warn!("body window: could not make it click-through: {e}");
+    }
+    // The page always lays out at 360x420 CSS pixels; the zoom scales it to the size.
+    if let Err(e) = w.set_zoom(p.size) {
+        log::warn!("body window: could not zoom it to {}: {e}", p.size);
     }
     match fit(&w, &screen, &p) {
         Ok(true) => log::info!("body window: corrected its position on {}", screen.name),
@@ -268,6 +459,7 @@ mod tests {
             y,
             width: WIDTH * s,
             height: HEIGHT * s,
+            size: s,
         }
     }
 
@@ -423,5 +615,184 @@ mod tests {
         assert_eq!(name(&both), r"\\.\DISPLAY2");
         assert_eq!(name(&main_only), r"\\.\DISPLAY1");
         assert_eq!(name(&both), r"\\.\DISPLAY2");
+    }
+
+    fn settings_placed(on: &str, spot: Spot) -> Settings {
+        let mut s = Settings::default();
+        s.places.insert(on.into(), spot);
+        s.placed_on = on.into();
+        s
+    }
+
+    #[test]
+    fn a_dragged_spot_is_used_on_its_monitor() {
+        let list = this_pc();
+        let s = settings_placed(
+            r"\\.\DISPLAY1",
+            Spot {
+                x: 100.0,
+                y: 200.0,
+                size: 1.5,
+            },
+        );
+        let (i, p) = choose_place(&s, &list).unwrap();
+        assert_eq!(list[i].name, r"\\.\DISPLAY1");
+        assert_eq!(p, at(100.0, 200.0, 1.5));
+        assert_eq!(p.physical(1.25), (125, 250, 675, 788));
+        // On the second monitor (150%, starting at physical 3840): logical 2560 + x.
+        let s = settings_placed(
+            r"\\.\display2",
+            Spot {
+                x: 10.0,
+                y: 20.0,
+                size: 1.0,
+            },
+        );
+        let (i, p) = choose_place(&s, &list).unwrap();
+        assert_eq!(list[i].name, r"\\.\DISPLAY2");
+        assert_eq!(p, at(2570.0, 20.0, 1.0));
+        assert_eq!(
+            spot_of(&p, &list[i]),
+            Spot {
+                x: 10.0,
+                y: 20.0,
+                size: 1.0
+            }
+        );
+    }
+
+    #[test]
+    fn a_spot_is_kept_fully_on_screen() {
+        let list = this_pc();
+        // Second monitor's logical work area: 2560x1392.
+        let p = spot_place(
+            Spot {
+                x: 5000.0,
+                y: -40.0,
+                size: 1.0,
+            },
+            &list[0],
+        );
+        assert_eq!(p, at(2560.0 + 2560.0 - 360.0, 0.0, 1.0));
+        let p = spot_place(
+            Spot {
+                x: 0.0,
+                y: 0.0,
+                size: 9.0,
+            },
+            &list[0],
+        );
+        assert_eq!(p.size, MAX_SIZE, "size is clamped");
+    }
+
+    #[test]
+    fn a_missing_monitor_falls_back_to_the_corner_on_the_main_one() {
+        let list = this_pc();
+        let mut s = settings_placed(
+            r"\\.\DISPLAY7",
+            Spot {
+                x: 100.0,
+                y: 200.0,
+                size: 1.5,
+            },
+        );
+        s.size = 1.0;
+        let (i, p) = choose_place(&s, &list).unwrap();
+        assert!(list[i].primary);
+        assert_eq!(
+            p,
+            at(2712.0, 1260.0, 1.0),
+            "bottom right of the main monitor"
+        );
+        // Snapping back (no spot in use) is the configured monitor and corner again; the
+        // remembered spots stay for next time.
+        s.placed_on.clear();
+        let (i, p) = choose_place(&s, &list).unwrap();
+        assert_eq!(list[i].name, r"\\.\DISPLAY2");
+        assert_eq!(p, at(4760.0, 972.0, 1.0));
+        assert_eq!(s.places.len(), 1);
+    }
+
+    #[test]
+    fn the_monitor_of_a_window_is_the_one_holding_its_centre() {
+        let list = this_pc();
+        assert_eq!(screen_of(&list, 100, 100, 450, 525), Some(1));
+        assert_eq!(
+            screen_of(&list, 3700, 100, 450, 525),
+            Some(0),
+            "centre past 3840"
+        );
+        assert_eq!(
+            screen_of(&list, 9000, 100, 450, 525),
+            Some(0),
+            "off screen: nearest"
+        );
+        assert_eq!(screen_of(&[], 0, 0, 1, 1), None);
+        let p = placement_from_physical(3840 + 300, 150, 540, 630, &list[0]);
+        assert_eq!(p, at(2760.0, 100.0, 1.0));
+        assert_eq!(side_of(&p, &list[0]), ms_protocol::Side::Left);
+        let p = placement_from_physical(3840 + 3000, 150, 540, 630, &list[0]);
+        assert_eq!(side_of(&p, &list[0]), ms_protocol::Side::Right);
+    }
+
+    #[test]
+    fn resizing_keeps_the_opposite_corner_and_the_proportions() {
+        // 360x420 at 100% at 1000,500; the bottom-right grip pressed at its corner.
+        let start = (1000, 500, 360, 420);
+        let (size, r) = resize(
+            start,
+            1.0,
+            1.0,
+            Grip::BottomRight,
+            (1360.0, 920.0),
+            (1540.0, 1130.0),
+        );
+        assert!((size - 1.5).abs() < 1e-9, "{size}");
+        assert_eq!(r, (1000, 500, 540, 630));
+        // Top-left grip: the bottom-right corner stays at 1360,920.
+        let (size, r) = resize(
+            start,
+            1.0,
+            1.0,
+            Grip::TopLeft,
+            (1000.0, 500.0),
+            (1180.0, 710.0),
+        );
+        assert!((size - 0.5).abs() < 1e-9, "{size}");
+        assert_eq!(r, (1180, 710, 180, 210));
+        assert_eq!((r.0 + r.2 as i32, r.1 + r.3 as i32), (1360, 920));
+        // Top-right at 125%: the bottom-left corner stays.
+        let start = (0, 0, 450, 525);
+        let (size, r) = resize(
+            start,
+            1.0,
+            1.25,
+            Grip::TopRight,
+            (450.0, 0.0),
+            (900.0, -525.0),
+        );
+        assert!((size - 2.0).abs() < 1e-9);
+        assert_eq!(r, (0, -525, 900, 1050));
+        // Far past the limits: clamped.
+        let (size, _) = resize(
+            start,
+            1.0,
+            1.25,
+            Grip::BottomLeft,
+            (0.0, 525.0),
+            (450.0, 0.0),
+        );
+        assert_eq!(size, MIN_SIZE);
+        let (size, _) = resize(
+            start,
+            1.0,
+            1.25,
+            Grip::BottomRight,
+            (450.0, 525.0),
+            (9e4, 9e4),
+        );
+        assert_eq!(size, MAX_SIZE);
+        assert_eq!(Grip::parse("br"), Some(Grip::BottomRight));
+        assert_eq!(Grip::parse("middle"), None);
     }
 }

@@ -2,8 +2,8 @@
    its bottom-right corner. */
 body.harness {
   display: flex;
-  background: #1d1f24;
-  color: #ddd;
+  background: var(--harness-bg);
+  color: var(--harness-text);
   font: 13px system-ui, sans-serif;
   user-select: auto;
 }
@@ -16,23 +16,23 @@ body.harness {
   height: 100%;
 }
 .controls h1 { font-size: 16px; margin: 0 0 4px; }
-.controls .note { margin: 0 0 8px; color: #999; font-size: 12px; }
+.controls .note { margin: 0 0 8px; color: var(--harness-muted); font-size: 12px; }
 .controls fieldset {
-  border: 1px solid #444;
+  border: 1px solid var(--harness-line);
   margin: 0 0 8px;
   padding: 6px;
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
 }
-.controls legend { color: #aaa; font-size: 11px; }
+.controls legend { color: var(--harness-muted); font-size: 11px; }
 .controls button { font-size: 12px; padding: 3px 7px; }
 .controls input[type="range"] { width: 120px; }
 .log {
   margin: 0;
   padding: 0 0 0 18px;
   font: 11px/1.4 ui-monospace, monospace;
-  color: #b6ff9c;
+  color: var(--harness-log);
   width: 100%;
   max-height: 260px;
   overflow-y: auto;
@@ -43,16 +43,16 @@ body.harness {
   height: 100%;
 }
 .desk[data-bg="checker"] {
-  background: repeating-conic-gradient(#c9ccd2 0 25%, #8c9099 0 50%) 0 0 / 24px 24px;
+  background: repeating-conic-gradient(var(--harness-check-a) 0 25%, var(--harness-check-b) 0 50%) 0 0 / 24px 24px;
 }
-.desk[data-bg="light"] { background: #f4f4f0; }
-.desk[data-bg="dark"] { background: #0d0f12; }
+.desk[data-bg="light"] { background: var(--harness-light); }
+.desk[data-bg="dark"] { background: var(--harness-dark); }
 .frame {
   position: absolute;
   right: 0;
   bottom: 0;
   width: 360px;
   height: 420px;
-  outline: 1px dashed rgba(255, 0, 200, 0.5);
+  outline: 1px dashed color-mix(in srgb, var(--harness-frame) 50%, transparent);
 }
 .frame #app { position: absolute; inset: 0; }

@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "about": "The local model fallback (standalone plan, milestone 5): llama.cpp's server and a GGUF model, fetched by tools/local-model.ps1 only when the owner agrees. Sizes in bytes; hashes from the publishers (GitHub release digests, Hugging Face LFS ids). app/src-tauri/src/lanes.rs checks the default model and the total size against this file.",
+  "runtime": {
+    "name": "llama.cpp b13002, Vulkan build for Windows x64",
+    "why": "Vulkan runs on the RTX 5080 with any recent driver and is 39 MB; the CUDA 13.5 build is faster to load but needs 661 MB with its runtime.",
+    "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13002/llama-b13002-bin-win-vulkan-x64.zip",
+    "size": 38612643,
+    "sha256": "3729ce9cdafa2d819e2c9cdbbcec3332666170201ce9d6924d84e99046dc124d",
+    "dest": "runtime/llama",
+    "tag": "b13002-vulkan"
+  },
+  "models": {
+    "default": {
+      "name": "Qwen3 8B, Q4_K_M (the plan's 8-billion class at 4 bits; about 6 GB of graphics memory with an 8,000-token window)",
+      "url": "https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf",
+      "file": "Qwen3-8B-Q4_K_M.gguf",
+      "size": 5027783488,
+      "sha256": "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785",
+      "dest": "models/local"
+    },
+    "test": {
+      "name": "Qwen2.5 0.5B Instruct, Q4_K_M (for testing the lane only: fast, small, weak)",
+      "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+      "file": "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+      "size": 491400032,
+      "sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
+      "dest": "models/local"
+    }
+  }
+}

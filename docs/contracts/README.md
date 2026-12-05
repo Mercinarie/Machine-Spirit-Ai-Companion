@@ -16,7 +16,7 @@ JSON samples of every message in plan section 2 (`docs/superpowers/plans/2026-12
 
 - **Text rules (2.2).** Not blank, at most 300 Unicode characters, no control characters (so one line). `ms_protocol::validate_text` is the one check every lane uses.
 - **`detail` (2.2, added in Lane G).** Optional longer text for the caption slate, never spoken: not blank, at most 600 characters, lines separated by `\n`, no other control characters (`ms_protocol::validate_detail`). The watcher fills it (job, report, what is needed), merged lines and roundups list the lines they stand for, and `machine-spirit-say --detail` passes one. The say request (2.5) carries the same optional field.
-- **No reply command (2.3, changed in Lane G).** `reply_pressed()` is gone: the owner replies only by the hotkey and the wake word, and the slate has only [Dismiss]. The body commands are `body_ready`, `dismiss`, `cancel_send`, `open_history`, `context_menu`, `hit_regions`, `hidden`.
+- **No reply command (2.3, changed in Lane G).** `reply_pressed()` is gone: the owner replies only by the hotkey and the wake word, and the slate has only [Dismiss]. The body commands are `body_ready`, `dismiss`, `cancel_send`, `open_history`, `context_menu`, `hit_regions`, `hidden`, plus (for dragging and resizing) `move_start` and `resize_start { grip: "tl" | "tr" | "bl" | "br" }`.
 - **`side` (2.3, added for the monitor and corner settings).** `{"type": "side", "side": "left" | "right"}`: which side of its monitor the body window is on. The core sends it when the body reports ready and when the owner changes the corner from the tray; the body mirrors its slide-in and the slate's buttons. Before the first one the body assumes `right`.
 - **Say states (2.5).** `shown`, `queued-busy`, `queued-gaming`, `muted`, and `paused` (added in Lane G: the owner paused the companion from the tray; the line waits for the roundup on resume).
 - **Numbers.** `created_ms` is Unix time in milliseconds. `rms` is a float 0.0-1.0. `hold_ms` is an integer. `HitRect` is in CSS pixels from the window's top left (`getBoundingClientRect()` numbers).
@@ -33,7 +33,12 @@ One JSON object per line, `at_ms` = milliseconds after the core starts, never go
 ```json
 {"at_ms": 3000, "announcement": { …an Announcement… }}
 {"at_ms": 40000, "gaming": true}
+{"at_ms": 15000, "ask": "What is seventeen times three?"}
 ```
+
+`ask` puts a question through the same route as heard text (the brain, or the Home Chat for "tell Orca ..."), as if spoken.
+
+- **Reply events (standalone plan, milestone 1).** `reply_start {id}`, `reply_delta {id, text}`, `reply_end {id}`. `reply_delta` carries the whole answer so far each time, already redacted, not only the new piece. [Dismiss] on an answer sends `dismiss(id)` with the reply's id, which stops the answer; there is no new body command.
 
 ## Asset manifests
 

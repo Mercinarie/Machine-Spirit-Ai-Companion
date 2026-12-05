@@ -1,6 +1,6 @@
 ---
 name: machine-spirit-say
-description: Speak to the owner through the Machine Spirit desktop companion with `machine-spirit-say`. Use when a job you dispatched has finished and you have checked the result, when you need the owner's decision, or when something failed and you know why. Not for progress chatter, not for what the companion already announces by itself, and never to repeat a line.
+description: Speak to the owner through the Machine Spirit desktop companion with `machine-spirit-say`. Use when a job you dispatched has finished and you have checked the result, when you need the user's decision, or when something failed and you know why. Not for progress chatter, not for what the companion already announces by itself, and never to repeat a line.
 ---
 
 # Speaking through the desktop companion
@@ -97,4 +97,4 @@ It prints one line and exits:
 
 ## When the owner answers
 
-The owner answers by voice only (holding Ctrl+Alt+M, or saying "Machine Spirit"). What was heard arrives in your Home Chat as a message starting with `[voice]`. It is transcribed speech: expect mishearings, and ask if it is unclear. Reply in the chat as usual; use the companion again only if the answer is worth saying aloud.
+The companion answers most of what the owner says with its own mind. Only what the owner addresses to Orca ("tell Orca ...", or `/orca ...` typed in the companion) arrives in your Home Chat, as a message starting with `[voice]` (transcribed speech: expect mishearings, and ask if it is unclear) or `[typed]` (exactly what the owner wrote). Reply in the chat as usual; use the companion again only if the answer is worth saying aloud.

@@ -1,14 +1,21 @@
-//! The tray icon: the main control (owner decision). Left click pauses or resumes; the
+//! The tray icon: the main control (by design). Left click pauses or resumes; the
 //! right-click menu (also shown on right-click of the character) has, in this order:
-//! Say something, Pause for 1 hour, Pause until I resume, Text only, Mute, Wake word, Start with Windows,
-//! Position (Main monitor, Second monitor, Bottom left, Bottom right), Quit. The icon greys
+//! Chat (opens the chat panel), Say something, Pause for 1 hour, Pause until I resume,
+//! Text only, Mute, Wake word, Local only (no Claude), Start with Windows,
+//! Position (Snap back to corner, Main monitor, Second monitor, Bottom left, Bottom right),
+//! Forget everything, the brain's line ("Brain: Claude (haiku)", a submenu with the plan's
+//! usage, the local model and "Get the local model"), a plug-in's line ("Orca: connected",
+//! a submenu with its Auto / On / Off switch), Quit.
+//! Snap back to corner (and any other Position item) forgets that the body was
+//! dragged somewhere and puts it back in the corner setting's place. When the talk key
+//! could not be registered, a "Talk key ... is taken" item comes first; it opens
+//! `config.toml` in Notepad. The icon greys
 //! out with a pause mark while paused, and the tooltip says the state.
 
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Wry};
-use tauri_plugin_autostart::ManagerExt as _;
 
 use crate::core::{Input, PauseKind, PauseStatus, Status, Toggle};
 use crate::settings::{Corner, MonitorChoice, Settings};
@@ -25,11 +32,14 @@ pub struct MenuHandles {
     pub text_only: CheckMenuItem<Wry>,
     pub mute: CheckMenuItem<Wry>,
     pub wake: CheckMenuItem<Wry>,
+    pub local_only: CheckMenuItem<Wry>,
     pub autostart: CheckMenuItem<Wry>,
     pub pos_main: CheckMenuItem<Wry>,
     pub pos_second: CheckMenuItem<Wry>,
     pub pos_left: CheckMenuItem<Wry>,
     pub pos_right: CheckMenuItem<Wry>,
+    /// Which brain is in use (`lanes`).
+    pub brain: crate::lanes::BrainMenu,
 }
 
 impl MenuHandles {
@@ -45,16 +55,24 @@ impl MenuHandles {
     }
 }
 
-/// What a Position menu item changes in the settings; `None` for other items.
+/// What a Position menu item changes in the settings; `None` for other items. Every one
+/// goes back to the corner (the dragged-to spots are remembered for next time).
 pub fn apply_position(s: &mut Settings, id: &str) -> Option<()> {
     match id {
+        "snap_back" => {}
         "pos_main" => s.monitor = MonitorChoice::Main,
         "pos_second" => s.monitor = MonitorChoice::Second,
         "pos_left" => s.corner = Corner::BottomLeft,
         "pos_right" => s.corner = Corner::BottomRight,
         _ => return None,
     }
+    s.placed_on.clear();
     Some(())
+}
+
+/// The menu item shown when the talk key could not be registered.
+pub fn talk_key_text(hotkey: &str) -> String {
+    format!("Talk key {hotkey} is taken: pick another in config.toml (F9, ScrollLock, Pause...)")
 }
 
 pub fn build_menu(
@@ -62,11 +80,13 @@ pub fn build_menu(
     st: &Status,
     autostart: bool,
     settings: &Settings,
+    talk_key_taken: Option<&str>,
 ) -> tauri::Result<MenuHandles> {
     let t = st.toggles;
     let c = |id: &str, text: &str, on: bool| {
         CheckMenuItem::with_id(app, id, text, true, on, None::<&str>)
     };
+    let chat = MenuItem::with_id(app, "chat", "Chat", true, None::<&str>)?;
     let say_something =
         MenuItem::with_id(app, "say_something", "Say something", true, None::<&str>)?;
     let sep0 = PredefinedMenuItem::separator(app)?;
@@ -83,7 +103,13 @@ pub fn build_menu(
     let text_only = c("text_only", "Text only (no sound)", t.text_only)?;
     let mute = c("mute", "Mute (no pop-ups or sound)", t.mute)?;
     let wake = c("wake", "Wake word \"Machine Spirit\"", t.wake_word)?;
+    let local_only = c(
+        "local_only",
+        "Local only (nothing to Claude)",
+        settings.assistant.local_only,
+    )?;
     let autostart = c("autostart", "Start with Windows", autostart)?;
+    let forget = MenuItem::with_id(app, "forget", "Forget everything", true, None::<&str>)?;
     let pos_main = c(
         "pos_main",
         "Main monitor",
@@ -105,18 +131,33 @@ pub fn build_menu(
         settings.corner == Corner::BottomRight,
     )?;
     let pos_sep = PredefinedMenuItem::separator(app)?;
+    let snap_back = MenuItem::with_id(app, "snap_back", "Snap back to corner", true, None::<&str>)?;
+    let snap_sep = PredefinedMenuItem::separator(app)?;
     let position = Submenu::with_items(
         app,
         "Position",
         true,
-        &[&pos_main, &pos_second, &pos_sep, &pos_left, &pos_right],
+        &[
+            &snap_back,
+            &snap_sep,
+            &pos_main,
+            &pos_second,
+            &pos_sep,
+            &pos_left,
+            &pos_right,
+        ],
     )?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let sep1 = PredefinedMenuItem::separator(app)?;
     let sep2 = PredefinedMenuItem::separator(app)?;
+    let talk_key = talk_key_taken
+        .map(|hk| MenuItem::with_id(app, "talk_key", talk_key_text(hk), true, None::<&str>))
+        .transpose()?;
+    let talk_sep = PredefinedMenuItem::separator(app)?;
     let menu = Menu::with_items(
         app,
         &[
+            &chat,
             &say_something,
             &sep0,
             &pause_hour,
@@ -125,12 +166,21 @@ pub fn build_menu(
             &text_only,
             &mute,
             &wake,
+            &local_only,
             &autostart,
             &position,
+            &forget,
             &sep2,
             &quit,
         ],
     )?;
+    if let Some(item) = &talk_key {
+        menu.prepend_items(&[item, &talk_sep])?;
+    }
+    // Just above the separator before Quit (a plug-in's line goes after it).
+    let brain = crate::lanes::BrainMenu::build(app)?;
+    let at = menu.items()?.len().saturating_sub(2);
+    menu.insert(brain.item(), at)?;
     Ok(MenuHandles {
         menu,
         pause_hour,
@@ -138,17 +188,20 @@ pub fn build_menu(
         text_only,
         mute,
         wake,
+        local_only,
         autostart,
         pos_main,
         pos_second,
         pos_left,
         pos_right,
+        brain,
     })
 }
 
 /// What a menu item does.
 pub fn on_menu(app: &AppHandle, shared: &Shared, id: &str) {
     match id {
+        "chat" => shared.input(Input::Panel(crate::core::PanelIn::Open)),
         "say_something" => {
             let _ = shared.tx.send(Msg::SaySomething);
         }
@@ -157,6 +210,18 @@ pub fn on_menu(app: &AppHandle, shared: &Shared, id: &str) {
         "text_only" => shared.input(Input::Toggle(Toggle::TextOnly)),
         "mute" => shared.input(Input::Toggle(Toggle::Mute)),
         "wake" => shared.input(Input::Toggle(Toggle::WakeWord)),
+        "local_only" => {
+            let on = crate::assistant::toggle_local_only(shared);
+            if let Some(m) = shared.menu.lock().expect("menu lock").as_ref() {
+                let _ = m.local_only.set_checked(on);
+            }
+            // The brain line says it at once ("Brain: local (Local only)").
+            use tauri::Manager as _;
+            let shared = app.state::<std::sync::Arc<Shared>>().inner().clone();
+            crate::lanes::refresh(app, &shared);
+        }
+        // The conversation and the carry note (timers and reminders stay).
+        "forget" => shared.input(Input::Forget),
         "autostart" => {
             let on = {
                 let mut s = shared.settings.lock().expect("settings lock");
@@ -171,7 +236,7 @@ pub fn on_menu(app: &AppHandle, shared: &Shared, id: &str) {
                 let _ = m.autostart.set_checked(on);
             }
         }
-        "pos_main" | "pos_second" | "pos_left" | "pos_right" => {
+        "snap_back" | "pos_main" | "pos_second" | "pos_left" | "pos_right" => {
             // Saved at once, the check marks follow, and a body on screen moves now.
             let snapshot = {
                 let mut s = shared.settings.lock().expect("settings lock");
@@ -195,21 +260,34 @@ pub fn on_menu(app: &AppHandle, shared: &Shared, id: &str) {
         "quit" => {
             let _ = shared.tx.send(Msg::Quit);
         }
-        other => log::warn!("unknown menu item {other}"),
+        "talk_key" => {
+            // The owner picks another key there (and restarts the companion).
+            let path = Settings::path(&shared.home);
+            if let Err(e) = std::process::Command::new("notepad.exe").arg(&path).spawn() {
+                log::warn!("could not open {}: {e}", path.display());
+            }
+        }
+        other if crate::lanes::on_menu(app, shared, other) => {}
+        other => {
+            let taken = shared
+                .plugins
+                .get()
+                .is_some_and(|p| p.on_menu(shared, other));
+            if !taken {
+                log::warn!("unknown menu item {other}");
+            }
+        }
     }
 }
 
 /// Adds or removes this program in Windows' Run key.
 pub fn apply_autostart(app: &AppHandle, on: bool) {
-    let al = app.autolaunch();
-    let now = al.is_enabled().unwrap_or(false);
-    let r = match (on, now) {
-        (true, false) => al.enable(),
-        (false, true) => al.disable(),
-        _ => Ok(()),
-    };
+    let name = app.package_info().name.clone();
+    let r = std::env::current_exe()
+        .map_err(|e| e.to_string())
+        .and_then(|exe| crate::startup::apply(&name, &exe, on, crate::install::is_installed()));
     match r {
-        Ok(()) => log::info!("start with Windows: {}", if on { "on" } else { "off" }),
+        Ok(line) => log::info!("{line}"),
         Err(e) => log::error!("start with Windows: {e}"),
     }
 }
@@ -405,8 +483,14 @@ mod tests {
         let mut s = Settings::default();
         assert_eq!(s.monitor, MonitorChoice::Second);
         assert_eq!(s.corner, Corner::BottomRight);
+        s.placed_on = r"\.\DISPLAY2".into();
         apply_position(&mut s, "pos_left").unwrap();
         assert_eq!(s.corner, Corner::BottomLeft);
+        assert!(s.placed_on.is_empty(), "a corner choice snaps back");
+        s.placed_on = r"\.\DISPLAY2".into();
+        apply_position(&mut s, "snap_back").unwrap();
+        assert!(s.placed_on.is_empty());
+        assert_eq!(s.corner, Corner::BottomLeft, "snap back keeps the corner");
         assert_eq!(s.corner.side(), ms_protocol::Side::Left);
         apply_position(&mut s, "pos_main").unwrap();
         assert_eq!(s.monitor, MonitorChoice::Main);

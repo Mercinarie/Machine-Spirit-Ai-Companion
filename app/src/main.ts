@@ -4,6 +4,7 @@
 // Build-time switches for testing in the real window (never set in a normal build):
 //   VITE_MS_OVERLAY=1  frame counter overlay
 //   VITE_MS_DEMO=1     feed itself sample announcements and speech, with no core events
+import "./theme.css";
 import "./style.css";
 import { Body } from "./body/body";
 import { tauriBridge } from "./bridge";

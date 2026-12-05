@@ -24,6 +24,7 @@ export class CaptionBox {
   private detail = el("p", "slate-detail");
   private history = el("ol", "slate-history");
   private heard = el("p", "slate-heard");
+  private reply = el("p", "slate-reply");
   private hint = el("p", "slate-hint");
   readonly dismissBtn = el("button", "slate-btn slate-dismiss", "Dismiss");
 
@@ -31,7 +32,7 @@ export class CaptionBox {
     this.root.setAttribute("aria-live", "polite");
     const head = el("header", "slate-meta");
     head.append(el("span", "slate-dot"), this.meta, this.listen);
-    this.body.append(this.line, this.detail, this.history, this.heard, this.hint);
+    this.body.append(this.line, this.detail, this.history, this.heard, this.reply, this.hint);
     const controls = el("footer", "slate-controls");
     controls.append(this.dismissBtn);
     this.root.append(head, this.body, controls);
@@ -68,13 +69,15 @@ export class CaptionBox {
     this.heard.textContent = v.heard ? `“${v.heard.text}”` : "";
     this.heard.hidden = !v.heard;
     this.heard.classList.toggle("partial", v.heard?.final === false);
+    this.reply.textContent = v.reply ?? "";
+    this.reply.hidden = !v.reply;
     this.hint.textContent = v.hint ?? "";
     this.hint.hidden = !v.hint;
 
     this.dismissBtn.title =
       v.dismiss === "cancel_send" ? "Do not send what was heard" : v.dismiss === "dismiss" ? "Dismiss this update" : "Close";
     // Keep the newest words in view.
-    if (v.heard) this.body.scrollTop = this.body.scrollHeight;
+    if (v.heard || v.reply !== null) this.body.scrollTop = this.body.scrollHeight;
     else this.body.scrollTop = 0;
   }
 

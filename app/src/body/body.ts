@@ -12,6 +12,7 @@ import { CaptionBox } from "./caption-view";
 import { RenderLoop, type FrameMode } from "./frame-limiter";
 import { Glow, LEVEL_STALE_MS, lidOpen, type GlowInput } from "./glow";
 import { compose } from "./compose";
+import { GRIP_LINGER_MS, GRIPS, movedEnough } from "./grab";
 import { BodyMachine, REVEAL_HOLD_MS, type Effect } from "./machine";
 import { slideX } from "./side";
 
@@ -79,6 +80,14 @@ export class Body {
   private housekeeping: number | null = null;
   private ready = false;
   private queued: unknown[] = [];
+  /** The corner grips for resizing, shown while the pointer is on the body. */
+  private grips: HTMLElement[] = [];
+  private gripsShown = false;
+  private gripHide: number | null = null;
+  /** Where a press on the character started (screen pixels), until it becomes a drag. */
+  private press: { x: number; y: number } | null = null;
+  /** The last press became a drag, so its click (if one comes) does not open the history. */
+  private dragged = false;
   /** The side of its monitor the window is on (the core's `side` event). */
   side: Side = "right";
 
@@ -100,11 +109,55 @@ export class Body {
 
     this.loop = new RenderLoop({ mode: (t) => this.mode(t), frame: (t) => this.frame(t) });
 
-    this.stageEl.addEventListener("pointerenter", () => this.machine.setPaused("pointer", true));
-    this.stageEl.addEventListener("pointerleave", () => this.machine.setPaused("pointer", false));
+    this.stageEl.addEventListener("pointerenter", () => {
+      this.machine.setPaused("pointer", true);
+      this.showGrips();
+    });
+    this.stageEl.addEventListener("pointerleave", () => {
+      this.machine.setPaused("pointer", false);
+      this.hideGripsSoon();
+    });
     this.canvasHost.addEventListener("click", (e) => {
+      if (this.dragged) {
+        this.dragged = false;
+        return;
+      }
       if (this.overCharacter(e)) this.bridge.invoke("open_history");
     });
+    // Press and drag the character to move the window anywhere; the core moves it.
+    this.canvasHost.addEventListener("pointerdown", (e) => {
+      this.dragged = false;
+      this.press = e.button === 0 && this.overCharacter(e) ? { x: e.screenX, y: e.screenY } : null;
+    });
+    this.canvasHost.addEventListener("pointermove", (e) => {
+      if (!this.press) return;
+      if ((e.buttons & 1) === 0) {
+        this.press = null;
+      } else if (movedEnough(this.press, { x: e.screenX, y: e.screenY })) {
+        this.press = null;
+        this.dragged = true;
+        this.bridge.invoke("move_start");
+      }
+    });
+    this.canvasHost.addEventListener("pointerup", () => (this.press = null));
+    for (const grip of GRIPS) {
+      const g = document.createElement("div");
+      g.className = `grip grip-${grip}`;
+      g.title = "Drag to resize";
+      g.addEventListener("pointerenter", () => this.showGrips());
+      g.addEventListener("pointerleave", () => this.hideGripsSoon());
+      g.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        g.setPointerCapture(e.pointerId);
+        this.root.classList.add("resizing");
+        this.bridge.invoke("resize_start", { grip });
+      });
+      g.addEventListener("pointerup", () => this.root.classList.remove("resizing"));
+      g.addEventListener("lostpointercapture", () => this.root.classList.remove("resizing"));
+      this.grips.push(g);
+      this.root.append(g);
+    }
     this.stageEl.addEventListener("contextmenu", (e) => {
       e.preventDefault();
       this.bridge.invoke("context_menu");
@@ -186,6 +239,23 @@ export class Body {
       case "hide":
         fx = this.machine.hide(t);
         break;
+      case "reply_start":
+        this.caption.onReplyStart(e.id);
+        this.machine.setPaused("heard", false);
+        this.machine.setPaused("reply", true);
+        fx = this.machine.reveal(REVEAL_HOLD_MS, t);
+        break;
+      case "reply_delta":
+        this.caption.onReplyDelta(e.id, e.text);
+        this.machine.setPaused("heard", false);
+        this.machine.setPaused("reply", true);
+        fx = this.machine.reveal(REVEAL_HOLD_MS, t);
+        break;
+      case "reply_end":
+        this.caption.onReplyEnd(e.id);
+        this.machine.setPaused("reply", false);
+        fx = this.machine.reveal(REVEAL_HOLD_MS, t);
+        break;
     }
     if (e.type !== "level" && e.type !== "speak_start" && e.type !== "speak_end") this.renderCaption();
     this.effects(fx);
@@ -229,10 +299,13 @@ export class Body {
         this.machine.setPaused("heard", false);
         this.renderCaption();
         break;
-      case "dismiss":
-        this.bridge.invoke("dismiss", { id: this.caption.announcement!.id });
+      case "dismiss": {
+        const id = this.caption.dismissId();
+        if (id !== null) this.bridge.invoke("dismiss", { id });
+        this.machine.setPaused("reply", false);
         this.effects(this.machine.hide(t));
         break;
+      }
       case "close":
         this.effects(this.machine.hide(t));
         break;
@@ -244,6 +317,7 @@ export class Body {
     for (const f of fx) {
       if (f === "hidden") {
         this.stageEl.style.visibility = "hidden";
+        this.hideGrips();
         this.caption.clear();
         this.renderCaption();
         this.bridge.invoke("hidden");
@@ -342,6 +416,34 @@ export class Body {
     }
   }
 
+  /** Shows the corner grips (and makes them clickable). */
+  private showGrips(): void {
+    if (this.gripHide !== null) {
+      clearTimeout(this.gripHide);
+      this.gripHide = null;
+    }
+    if (this.gripsShown || !this.machine.visible) return;
+    this.gripsShown = true;
+    this.root.classList.add("grips-on");
+    this.reportHit();
+  }
+
+  /** Hides the grips a moment after the pointer leaves, so it can still reach one. */
+  private hideGripsSoon(): void {
+    if (this.gripHide !== null) clearTimeout(this.gripHide);
+    this.gripHide = window.setTimeout(() => {
+      this.gripHide = null;
+      if (!this.root.classList.contains("resizing")) this.hideGrips();
+    }, GRIP_LINGER_MS);
+  }
+
+  private hideGrips(): void {
+    if (!this.gripsShown) return;
+    this.gripsShown = false;
+    this.root.classList.remove("grips-on");
+    this.reportHit();
+  }
+
   private overCharacter(e: MouseEvent): boolean {
     const r = this.stage.characterRect();
     if (!r) return false;
@@ -361,6 +463,8 @@ export class Body {
       const box: HitRect = { x: b.offsetLeft, y: b.offsetTop, width: b.offsetWidth, height: b.offsetHeight };
       const ch = this.stage?.characterRect();
       rects = ch ? [ch, box] : [box];
+      if (this.gripsShown)
+        for (const g of this.grips) rects.push({ x: g.offsetLeft, y: g.offsetTop, width: g.offsetWidth, height: g.offsetHeight });
     }
     const json = JSON.stringify(rects);
     if (json === this.lastHitJson) return;

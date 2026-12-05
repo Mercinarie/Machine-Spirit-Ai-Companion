@@ -35,6 +35,11 @@ pub fn to_input(action: InjectAction) -> Input {
     match action {
         InjectAction::Announcement(a) => Input::Announce(a),
         InjectAction::Gaming(on) => Input::Gaming(on),
+        // Through the same route as heard text.
+        InjectAction::Ask(text) => Input::Ask {
+            text,
+            origin: crate::core::Origin::Voice,
+        },
     }
 }
 
@@ -89,5 +94,10 @@ mod tests {
         assert!(parse("{\"at_ms\":5,\"gaming\":true}\n{\"at_ms\":4,\"gaming\":false}").is_err());
         assert!(parse("not json").is_err());
         assert!(parse("").unwrap().is_empty());
+        let ask = parse("{\"at_ms\":5,\"ask\":\"what is seventeen times three\"}").unwrap();
+        assert_eq!(
+            ask[0].action,
+            InjectAction::Ask("what is seventeen times three".into())
+        );
     }
 }

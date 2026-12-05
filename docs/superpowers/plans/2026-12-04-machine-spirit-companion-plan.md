@@ -16,7 +16,7 @@ This plan is written for coding workers. Each lane below can be handed to one wo
 | Hidden means zero GPU | The Rust core is a small process with no GPU context. It can destroy the WebView window outright, so while gaming there is no renderer process at all, not just an invisible one. |
 | Tray, global hotkey, start with Windows, single instance | Official Tauri 2 plugins (`tray-icon` feature, `global-shortcut`, `autostart`, `single-instance`). |
 | Animated glTF with glow | three.js `GLTFLoader` and `AnimationMixer` are the standard path for Blender glTF exports. |
-| Buildable today on this PC | Node 26, cargo 1.100, MSVC and WebView2 are already installed. Checked 2026-12-04. |
+| Buildable today on the test PC | Node 26, cargo 1.100, MSVC and WebView2 are already installed. Checked 2026-12-04. |
 | Testable by workers | `cargo test`, `vitest`, and a browser harness page for the scene. |
 
 Rejected:
@@ -24,7 +24,7 @@ Rejected:
 - **Godot 4.** Its per-pixel transparency on Windows is documented as a hint to the OS, and there are open reports of a black background on NVIDIA cards with the Forward+ renderer or with V-Sync on, where the usual fix is dropping to the Compatibility renderer ([forum report](https://forum.godotengine.org/t/window-transparency-sometimes-not-working/86812), [RTX 4080 report](https://github.com/godotengine/godot/issues/105273)). A Godot process also cannot stay alive without its render device, so "zero GPU while gaming" would need a second supervising process anyway. Godot is not installed here. It would use less memory while the character is on screen (roughly 120 MB against 200-250 MB), which this plan offsets by destroying the window when idle.
 - **Electron.** Same Chromium renderer as WebView2 but ships its own copy; more disk and memory, nothing gained.
 
-**Fallback if the transparency gate in Lane 0 fails on this PC:** Electron with the same three.js front end (Lane A's code does not change). Lane 0 stops and reports before anyone else builds on it.
+**Fallback if the transparency gate in Lane 0 fails on the test PC:** Electron with the same three.js front end (Lane A's code does not change). Lane 0 stops and reports before anyone else builds on it.
 
 ### Where the voice parts run: a small local Python service
 
@@ -36,7 +36,7 @@ Reasons:
 - The service is the only thing that opens the microphone and the speakers. Killing the process is how gaming mode turns listening off, and that can be checked from outside (the process is gone, the Windows microphone indicator is off).
 - Speech models stay out of the always-on core, so the core stays tiny.
 
-Libraries (defaults; the Voice lane's first task proves each one installs and runs under uv on this PC, and uses the listed fallback if not):
+Libraries (defaults; the Voice lane's first task proves each one installs and runs under uv on the test PC, and uses the listed fallback if not):
 
 | Part | Default | Fallback |
 |---|---|---|
@@ -174,11 +174,11 @@ The slide in from the corner and the fade are done by the body in code, not as c
 
 Settings include: corner and size, hold time, hotkey (default Ctrl+Alt+M), wake word on or off, mute, voice name, poll seconds, bot name (default `Machine Spirit`), path to `orca.exe`, extra game folders, programs to ignore.
 
-## 3. Orca CLI calls (checked on this PC, Orca 1.4.287, 2026-12-04)
+## 3. Orca CLI calls (checked on the test PC, Orca 1.4.287, 2026-12-04)
 
 Only the `orca` CLI is used. Every call was checked with `--help`; the three read calls were also run, and they work from a process with no `ORCA_*` environment variables, which is how the companion will run.
 
-**How the calls are made.** Run `orca.exe` itself (found on PATH, or at `%LOCALAPPDATA%\Programs\orca\resources\bin\orca.exe`; path kept in settings), never `orca.cmd`, with the arguments as a list and no shell, a hidden window, and a 10 s timeout. Remove `ORCA_ENVIRONMENT` and `ORCA_PAIRING_CODE` from the child's environment so it always talks to this PC's Orca. Each call takes about 0.45 s here.
+**How the calls are made.** Run `orca.exe` itself (found on PATH, or at `%LOCALAPPDATA%\Programs\orca\resources\bin\orca.exe`; path kept in settings), never `orca.cmd`, with the arguments as a list and no shell, a hidden window, and a 10 s timeout. Remove `ORCA_ENVIRONMENT` and `ORCA_PAIRING_CODE` from the child's environment so it always talks to the local Orca. Each call takes about 0.45 s here.
 
 ### Watcher (Lane C)
 
@@ -242,7 +242,7 @@ Plain local folders, ignored by git. No Git LFS: there is no remote that needs t
 - `.gitignore` also blocks, anywhere: `*.glb *.gltf *.blend *.blend1 *.fbx *.obj *.ply *.onnx *.bin *.safetensors *.pt *.pth *.ckpt *.npz *.wav *.mp3 *.zip`, plus `.venv/ target/ node_modules/ dist/ .env*`.
 - A tracked pre-commit hook (`.githooks/pre-commit`, switched on with `git config core.hooksPath .githooks`) refuses any staged file over 1 MB or with a blocked extension.
 
-The cleaned `.blend` is many hours of the owner's time and lives in no repository, so Lane F runs `tools/assets.ps1 backup` at the end of every session.
+The cleaned `.blend` is many hours of work and lives in no repository, so Lane F runs `tools/assets.ps1 backup` at the end of every session.
 
 ## 5. Lanes
 
@@ -263,7 +263,7 @@ Each code lane works on its own branch from the Lane 0 commit and touches only i
 
 ### Lane 0: Foundations and the transparency gate
 
-**Goal.** A repo every other lane can build in, and proof that the chosen window works on this PC.
+**Goal.** A repo every other lane can build in, and proof that the chosen window works on the test PC.
 
 **Owns.** `Cargo.toml`, `crates/ms-protocol/`, stubs of the other crates, `app/` skeleton, `tools/assets.ps1`, `tools/check-model.mjs`, `.gitignore`, `.githooks/`, `assets.manifest.json`, `docs/contracts/`, `README.md`.
 
@@ -276,7 +276,7 @@ Each code lane works on its own branch from the Lane 0 commit and touches only i
 4. **Transparency gate.** Open a borderless, see-through, always-on-top window of 360x420 px at the bottom-right of the main monitor's work area, off the taskbar list, that does not take keyboard focus, showing the stand-in mesh turning. Then destroy the window while the core keeps running.
 5. Create the stub crates with their public signatures, and write `tools/check-model.mjs`.
 
-**Tested on this PC.**
+**Tested on the test PC.**
 - `cargo test --workspace` and `npm run build` pass.
 - Screenshot of the gate window over a bright and a dark background: the desktop shows through around the model, with no black box, border or shadow.
 - With the gate window open, typing in Notepad loses no keystrokes when the window appears.
@@ -305,7 +305,7 @@ Each code lane works on its own branch from the Lane 0 commit and touches only i
 7. Report the clickable rectangles to the core with `hit_regions` whenever the layout changes.
 8. `dev.html`: a harness page with a button for every event in 2.3, so the body can be driven in an ordinary browser with no core.
 
-**Tested on this PC.**
+**Tested on the test PC.**
 - `npx vitest run`: the animation state machine, the caption logic and the frame limiter.
 - `npm run dev`, open `dev.html` in a browser, press every button; screenshot each state.
 - In the Tauri window: frames per second match the caps; no frames are drawn when hidden (counter in the dev overlay).
@@ -334,7 +334,7 @@ Each code lane works on its own branch from the Lane 0 commit and touches only i
 8. Keeps itself running: restart the voice service if it dies (up to 3 times in 5 minutes, then a tray warning); recreate the body if it crashes; come back by itself if the core is killed.
 9. A debug flag `--inject <file.jsonl>` that feeds announcements and gaming changes from a file, for testing without the other lanes.
 
-**Tested on this PC.**
+**Tested on the test PC.**
 - `cargo test -p machine-spirit`: the queue and state machine, including the rate limit, merging, the roundup and the say-beats-watcher rule.
 - `npm run tauri dev -- -- --inject docs/contracts/demo.jsonl`: pop-ups appear in order, the window is destroyed after the idle time, gaming on and off behaves.
 - Clicks beside the character reach the window underneath.
@@ -346,7 +346,7 @@ Each code lane works on its own branch from the Lane 0 commit and touches only i
 
 ### Lane C: Orca link
 
-**Goal.** The companion knows what changed in Orca, Machine Spirit can make it speak, and the owner's words reach the Home Chat.
+**Goal.** The companion knows what changed in Orca, Machine Spirit can make it speak, and the user's words reach the Home Chat.
 
 **Owns.** `crates/ms-orca/**`, `crates/ms-say/**`, `docs/say-command.md`.
 
@@ -360,8 +360,8 @@ Each code lane works on its own branch from the Lane 0 commit and touches only i
 5. `ms-orca-probe` binary: `watch` prints announcements as they would fire; `send --dry-run "<text>"` prints the exact command.
 6. `docs/say-command.md`: when to use "say", the moods, examples, exit codes.
 
-**Tested on this PC.**
-- `cargo test -p ms-orca -p ms-say`. Fixtures are hand-written JSON in the real shape (section 3), not captures of the owner's items. They cover: first run, each announced change, each quiet change, both spellings of the statuses, an unknown state, Orca unreachable, the 60 s item-and-worker merge.
+**Tested on the test PC.**
+- `cargo test -p ms-orca -p ms-say`. Fixtures are hand-written JSON in the real shape (section 3), not captures of real items. They cover: first run, each announced change, each quiet change, both spellings of the statuses, an unknown state, Orca unreachable, the 60 s item-and-worker merge.
 - Orca-closed behaviour is tested with a stand-in executable, never by closing Orca: workers run inside it.
 - `ms-orca-probe watch` against the live Orca for 10 minutes: it prints nothing for unchanged state, and one line when this lane's own worker item changes.
 - `machine-spirit-say --mood done "Test line"` against the pipe server returns `ok` and exit 0; with no server it exits 3.
@@ -373,7 +373,7 @@ Each code lane works on its own branch from the Lane 0 commit and touches only i
 
 ### Lane D: Voice service
 
-**Goal.** The companion speaks in a tech-priest voice and hears the owner, all on this PC.
+**Goal.** The companion speaks in a tech-priest voice and hears the owner, all on the test PC.
 
 **Owns.** `voice/**`, `crates/ms-voice-client/**`.
 
@@ -386,7 +386,7 @@ Each code lane works on its own branch from the Lane 0 commit and touches only i
 4. **Wake word.** The keyword spotter runs while `wake` is on; on a hit send `wake`, record until silence (at most 15 s), transcribe. The spotter is paused while the service is speaking so it cannot wake itself.
 5. Rust client: start the service with `uv run`, exchange lines, kill it, report death to the core. `ms-voice-probe speak "<text>"` and `ms-voice-probe listen` binaries.
 
-**Tested on this PC.**
+**Tested on the test PC.**
 - `uv run --project voice pytest`:
   - the filter: energy outside the band is at least 30 dB down, no clipping, same output for the same seed;
   - the line protocol against a fake audio device;
@@ -397,7 +397,7 @@ Each code lane works on its own branch from the Lane 0 commit and touches only i
 - `ms-voice-probe listen` prints what was said into the microphone.
 - After the service is killed, the Windows microphone indicator goes off.
 
-**Done means.** Tests pass; the probe speaks and hears; the owner has sample voices to pick from; committed. The owner's check of the wake word by voice happens in Lane G.
+**Done means.** Tests pass; the probe speaks and hears; the owner has sample voices to pick from; committed. The spoken check of the wake word by voice happens in Lane G.
 
 ---
 
@@ -415,11 +415,11 @@ Each code lane works on its own branch from the Lane 0 commit and touches only i
    - the foreground window covers its whole monitor (ignoring the desktop and shell windows);
    - Steam reports a running app (`HKCU\Software\Valve\Steam\RunningAppID` is not 0);
    - a running program's path is inside a game folder.
-2. Game folders: Steam libraries read from `C:\Program Files (x86)\Steam\steamapps\libraryfolders.vdf` (present on this PC); `C:\XboxGames` (present); Epic's install list if Epic's manifest folder exists (it does not today); Battle.net and EA default folders; plus extra folders and an ignore list from settings (launchers, Wallpaper Engine and similar).
+2. Game folders: Steam libraries read from `C:\Program Files (x86)\Steam\steamapps\libraryfolders.vdf` (present on the test PC); `C:\XboxGames` (present); Epic's install list if Epic's manifest folder exists (it does not today); Battle.net and EA default folders; plus extra folders and an ignore list from settings (launchers, Wallpaper Engine and similar).
 3. Enter gaming within 2 s of any signal; leave after 20 s with none.
 4. `ms-gaming-probe`: prints each change with the reason.
 
-**Tested on this PC.**
+**Tested on the test PC.**
 - `cargo test -p ms-gaming`: the decision logic and the timing, with the signals faked.
 - `ms-gaming-probe` while: on the plain desktop (stays "desktop"); a browser is put full screen with F11 (goes "gaming", by design); a copy of a small program is run from a folder listed as a game folder (goes "gaming"); each is closed (back to "desktop" after 20 s).
 - The probe's own CPU use over 10 minutes is under 0.1% averaged.
@@ -433,7 +433,7 @@ Each code lane works on its own branch from the Lane 0 commit and touches only i
 
 **Goal.** The cleaned, rigged, animated bust, exported to the contract in 2.6.
 
-**How it runs.** An agent drives the owner's open Blender 5.3 through the Blender MCP while the owner watches and steps in. It runs only when the owner is at the PC, in sessions of two to three hours. No other lane waits on it.
+**How it runs.** An agent drives an open Blender 5.3 through the Blender MCP while the owner watches and steps in. It runs only when the owner is at the PC, in sessions of two to three hours. No other lane waits on it.
 
 **Owns.** `blender/**` (the bpy scripts the agent runs, saved as text, and session notes). Its outputs go to `assets/blender/` and `assets/model/`, which are not in git.
 
@@ -453,7 +453,7 @@ Blender was closed when this plan was written, so the add-on's settings have not
 3. **Rig.** Bones as in 2.6; weights; pose tests for head tilt, turn and nod, hood follow, hose sway, body bob.
 4. **Animations and export.** The eight clips in 2.6 as named actions. Export `assets/model/machine-spirit.glb`. Run the checker and `tools/assets.ps1 sync`.
 
-**Tested on this PC.**
+**Tested on the test PC.**
 - `node tools/check-model.mjs assets/model/machine-spirit.glb` passes (names, clips, triangle count, texture size, file size).
 - A turntable render beside the reference picture: front, three-quarter, side, back.
 - The owner says it looks like the picture.
@@ -476,7 +476,7 @@ Blender was closed when this plan was written, so the add-on's settings have not
 2. `tools/measure.ps1`: for each state in the budget table, record GPU engine use and GPU memory per process (Windows performance counters), CPU, memory, and whether the microphone is open.
 3. Run the checks below and write the results in `docs/acceptance.md`.
 
-**Checks on this PC.**
+**Checks on the test PC.**
 
 | Design point | Check |
 |---|---|

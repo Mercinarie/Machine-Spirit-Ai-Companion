@@ -209,6 +209,15 @@ pub enum BodyEvent {
     /// reports ready and whenever the corner changes; the body mirrors its slide-in and
     /// buttons to match. Before the first one the body assumes `right`.
     Side { side: Side },
+    /// The brain has started an answer (standalone plan): show the slate in its thinking
+    /// state and keep it up until `reply_end`. `id` is what [Dismiss] sends back to stop
+    /// the answer.
+    ReplyStart { id: String },
+    /// The answer so far (the whole text each time, with secrets already taken out, not
+    /// only the new piece), as it streams in.
+    ReplyDelta { id: String, text: String },
+    /// The answer is complete (or was cut off); the slate holds, then the core hides it.
+    ReplyEnd { id: String },
 }
 
 /// The side of the monitor the body window is on.
@@ -236,9 +245,16 @@ pub mod body_commands {
     pub const HIT_REGIONS: &str = "hit_regions";
     /// `hidden()`: the fade-out finished; nothing is on screen.
     pub const HIDDEN: &str = "hidden";
+    /// `move_start()`: the owner started dragging the character; the core moves the window
+    /// until the mouse button is let go, then remembers the spot for that monitor.
+    pub const MOVE_START: &str = "move_start";
+    /// `resize_start(grip: String)`: the owner pressed a corner grip (`"tl"`, `"tr"`, `"bl"`,
+    /// `"br"`); the core resizes the window, keeping its proportions, until the button is
+    /// let go.
+    pub const RESIZE_START: &str = "resize_start";
 
     /// There is no reply command: the owner replies only by the hotkey and the wake word.
-    pub const ALL: [&str; 7] = [
+    pub const ALL: [&str; 9] = [
         BODY_READY,
         DISMISS,
         CANCEL_SEND,
@@ -246,6 +262,8 @@ pub mod body_commands {
         CONTEXT_MENU,
         HIT_REGIONS,
         HIDDEN,
+        MOVE_START,
+        RESIZE_START,
     ];
 }
 
@@ -431,12 +449,14 @@ pub struct InjectLine {
     pub action: InjectAction,
 }
 
-/// What an inject line does: `{"announcement": {…}}` or `{"gaming": true}`.
+/// What an inject line does: `{"announcement": {…}}`, `{"gaming": true}` or
+/// `{"ask": "what is seventeen times three"}` (a question, as if spoken).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum InjectAction {
     Announcement(Announcement),
     Gaming(bool),
+    Ask(String),
 }
 
 #[cfg(test)]
@@ -530,14 +550,14 @@ mod tests {
         for e in &events {
             seen.insert(std::mem::discriminant(e));
         }
-        assert_eq!(seen.len(), 9, "body-events.json must hold one of each of the 9 types");
+        assert_eq!(seen.len(), 12, "body-events.json must hold one of each of the 12 types");
     }
 
     #[test]
     fn hit_rect_sample() {
         let rects: Vec<HitRect> = each("hit-regions.json");
         assert!(rects.iter().all(|r| r.width > 0.0 && r.height > 0.0));
-        assert_eq!(body_commands::ALL.len(), 7);
+        assert_eq!(body_commands::ALL.len(), 9);
         assert!(!body_commands::ALL.contains(&"reply_pressed"));
     }
 

@@ -1,4 +1,4 @@
-"""Write the sample voices to assets/voice-samples/ for the owner to choose by ear.
+"""Write the sample voices to assets/voice-samples/ to choose from by ear.
 
     uv run --project voice python voice/scripts/make_samples.py [--only magos-deep] [--play NAME]
 """

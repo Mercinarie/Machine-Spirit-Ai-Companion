@@ -1,0 +1,16 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "chat",
+  "description": "The chat panel may listen for core events and call the panel's own commands (src/chat.rs), and nothing else.",
+  "windows": ["chat"],
+  "permissions": [
+    "core:event:default",
+    "allow-chat-ready",
+    "allow-chat-send",
+    "allow-chat-stop",
+    "allow-chat-close",
+    "allow-chat-move-start",
+    "allow-chat-dock",
+    "allow-chat-speak"
+  ]
+}

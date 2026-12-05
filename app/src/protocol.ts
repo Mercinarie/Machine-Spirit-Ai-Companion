@@ -36,7 +36,13 @@ export type BodyEvent =
   | { type: "history"; items: Announcement[] }
   | { type: "hide" }
   /** Which side of its monitor the window is on; the body mirrors to match (default right). */
-  | { type: "side"; side: Side };
+  | { type: "side"; side: Side }
+  /** The brain started an answer; [Dismiss] sends `id` back to stop it. */
+  | { type: "reply_start"; id: string }
+  /** The answer so far: the whole text each time (secrets already taken out). */
+  | { type: "reply_delta"; id: string; text: string }
+  /** The answer is complete or was cut off; the core hides the slate later. */
+  | { type: "reply_end"; id: string };
 
 export type Side = "left" | "right";
 
@@ -51,6 +57,9 @@ export const BODY_EVENT_TYPES: readonly BodyEvent["type"][] = [
   "history",
   "hide",
   "side",
+  "reply_start",
+  "reply_delta",
+  "reply_end",
 ];
 
 /** A clickable rectangle in CSS pixels from the window's top left. */
@@ -70,7 +79,14 @@ export interface BodyCommands {
   context_menu: undefined;
   hit_regions: { rects: HitRect[] };
   hidden: undefined;
+  /** The owner started dragging the character; the core moves the window. */
+  move_start: undefined;
+  /** The owner pressed a corner grip; the core resizes the window, keeping proportions. */
+  resize_start: { grip: Grip };
 }
+
+/** A resize grip: the window corner it sits in. */
+export type Grip = "tl" | "tr" | "bl" | "br";
 export type BodyCommand = keyof BodyCommands;
 
 /** Longest announcement text, in Unicode characters (ms_protocol::MAX_TEXT_CHARS). */
@@ -105,6 +121,11 @@ export function isBodyEvent(v: unknown): v is BodyEvent {
       return Array.isArray(e.items) && e.items.every(isAnnouncement);
     case "side":
       return e.side === "left" || e.side === "right";
+    case "reply_start":
+    case "reply_end":
+      return typeof e.id === "string";
+    case "reply_delta":
+      return typeof e.id === "string" && typeof e.text === "string";
     default:
       return false;
   }

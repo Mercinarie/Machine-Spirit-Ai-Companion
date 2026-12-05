@@ -28,9 +28,9 @@ class VoicePreset:
     inhale: float = 0.0  # loudness of a soft breath in before each line; 0 = none
 
 
-# The sample voices for the owner to choose from by ear (settings: voice name). The owner
-# picked "magos-deep-3" as the default on 2026-12-04; the others stay selectable. The magos-deep ones (second round, asked for
-# after the owner heard the first three): deeper, gravelly, slow, British, a little breathy,
+# The sample voices to choose from by ear (settings: voice name). "magos-deep-3" was
+# picked by ear as the default on 2026-12-04; the others stay selectable. The magos-deep ones (second round, asked for
+# after the first three were heard): deeper, gravelly, slow, British, a little breathy,
 # muffled as if through a rebreather mask, with the crackle kept light.
 _REBREATHER = dict(ring_hz=38.0, ring_mix=0.05, crackle_per_s=2.0, crackle_level=0.03, hiss_level=0.003)
 PRESETS: dict[str, VoicePreset] = {

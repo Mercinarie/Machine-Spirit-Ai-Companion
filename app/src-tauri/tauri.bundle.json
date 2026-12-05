@@ -1,0 +1,32 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "Machine Spirit",
+    "shortDescription": "Machine Spirit desktop companion",
+    "longDescription": "A desktop companion that speaks, listens and answers. Personal use only.",
+    "resources": {
+      "../../target/installer/stage/voice-runtime/": "voice-runtime/",
+      "../../target/installer/stage/voice/": "voice/",
+      "../../target/installer/stage/voice-models/": "voice-models/",
+      "../../target/installer/stage/bin/": "bin/",
+      "../../target/installer/stage/tools/": "tools/",
+      "../../target/installer/stage/resources/": "resources/"
+    },
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico",
+        "headerImage": "nsis/header.bmp",
+        "sidebarImage": "nsis/sidebar.bmp",
+        "installerHooks": "nsis/hooks.nsh",
+        "languages": ["English"],
+        "customLanguageFiles": { "English": "nsis/English.nsh" },
+        "displayLanguageSelector": false,
+        "compression": "lzma"
+      }
+    }
+  }
+}

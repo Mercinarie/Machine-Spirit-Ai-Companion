@@ -50,8 +50,8 @@ export type Effect =
   /** What is on screen moved: report the clickable rectangles again. */
   | "layout";
 
-/** Why the hold timer is paused: pointer over the body, heard words pending. */
-export type PauseReason = "pointer" | "heard";
+/** Why the hold timer is paused: pointer over the body, heard words pending, an answer arriving. */
+export type PauseReason = "pointer" | "heard" | "reply";
 
 export interface Accent {
   name: AccentClip;

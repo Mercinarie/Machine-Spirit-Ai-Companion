@@ -4,6 +4,7 @@
 // Query: ?model=/model/x.glb (try this model first), ?bg=light|dark|checker, ?seed=n,
 //        ?guides (lines across the model at heights 0, 0.05 … 0.2; magenta = the cut),
 //        ?demo (the self-fed demo loop the VITE_MS_DEMO test build runs)
+import "../theme.css";
 import "../style.css";
 import "./dev.css";
 import { Body } from "../body/body";

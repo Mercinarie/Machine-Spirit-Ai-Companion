@@ -1,0 +1,30 @@
+[package]
+name = "ms-pc"
+description = "Facts about the PC for the brain's status block (load, memory, disks, graphics, uptime, network, monitors), the reminder chime, and local time. Cheap, no admin."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_NetworkManagement_IpHelper",
+  "Win32_Networking_WinSock",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Diagnostics_Debug",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_ProcessStatus",
+  "Win32_System_Registry",
+  "Win32_System_SystemInformation",
+  "Win32_System_Threading",
+  "Win32_System_Time",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+# Prints the status block as the brain would get it, with how long it took.
+[[bin]]
+name = "ms-pc-probe"
+path = "src/bin/ms-pc-probe.rs"
+test = false

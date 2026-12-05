@@ -13,6 +13,10 @@ serde_json.workspace = true
 thiserror.workspace = true
 log = "0.4"
 
+[target.'cfg(windows)'.dependencies]
+# The process-list look (is the Orca app running?), which starts nothing.
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading"] }
+
 [[bin]]
 name = "ms-orca-probe"
 path = "src/bin/ms-orca-probe.rs"

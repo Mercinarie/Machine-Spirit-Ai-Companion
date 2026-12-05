@@ -23,6 +23,9 @@ pub const MAX_SEND_CHARS: usize = 4000;
 pub enum SendKind {
     /// Transcribed speech; may contain mishearings. One line.
     Voice,
+    /// Typed by the owner in the companion (`/orca ...` or "tell Orca ..." in the chat
+    /// panel): the words are exactly what the owner wrote.
+    Typed,
     /// A clearly marked test line (Lane C's one live send).
     Test,
 }
@@ -31,6 +34,7 @@ impl SendKind {
     pub fn marker(self) -> &'static str {
         match self {
             SendKind::Voice => "[voice]",
+            SendKind::Typed => "[typed]",
             SendKind::Test => "[companion test]",
         }
     }
@@ -128,7 +132,7 @@ impl Sender {
 }
 
 /// The marked text, checked: not blank, at most [`MAX_SEND_CHARS`], made one line.
-/// (The owner replies only by voice: there is no typed reply.)
+/// The marker says how it reached the companion (`[voice]` or `[typed]`).
 pub fn message(kind: SendKind, text: &str) -> Result<String, OrcaError> {
     let body = one_line(text);
     if body.is_empty() {
@@ -207,6 +211,7 @@ mod tests {
     fn markers_and_text_rules() {
         assert_eq!(message(SendKind::Voice, "  run the\ntests ").unwrap(), "[voice] run the tests");
         assert_eq!(message(SendKind::Test, "hello").unwrap(), "[companion test] hello");
+        assert_eq!(message(SendKind::Typed, "run\nthe tests").unwrap(), "[typed] run the tests");
         assert!(matches!(message(SendKind::Voice, " \n "), Err(OrcaError::BadText(_))));
         assert!(matches!(message(SendKind::Voice, &"x".repeat(MAX_SEND_CHARS + 1)), Err(OrcaError::BadText(_))));
         // A text that looks like a flag stays behind its marker.

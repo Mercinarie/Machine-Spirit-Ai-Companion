@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use crate::{OrcaConfig, OrcaError};
 
-/// Variables removed from the child's environment, so it always talks to this PC's Orca.
+/// Variables removed from the child's environment, so it always talks to the local Orca.
 pub const REMOVED_ENV: [&str; 2] = ["ORCA_ENVIRONMENT", "ORCA_PAIRING_CODE"];
 
 /// Windows `CREATE_NO_WINDOW`: the child gets no console window.

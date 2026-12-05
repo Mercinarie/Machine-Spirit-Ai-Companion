@@ -134,7 +134,7 @@ pub fn system_probe(settings: GamingSettings) -> Box<dyn Probe> {
     }
 }
 
-/// The game folders this PC has right now, with where each came from (for the probe tool).
+/// The game folders the PC has right now, with where each came from (for the probe tool).
 pub fn game_folders(settings: &GamingSettings) -> Vec<rules::GameFolder> {
     folders::discover(settings).folders
 }
@@ -206,7 +206,7 @@ impl fmt::Debug for Detector {
 }
 
 impl Detector {
-    /// A detector reading the real signals of this PC.
+    /// A detector reading the real signals of the PC.
     pub fn new(settings: GamingSettings) -> Self {
         Self::with_probe(system_probe(settings))
     }

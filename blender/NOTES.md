@@ -39,7 +39,7 @@ image and video off; telemetry off. Only `get_addon_status`, `get_scene_info`,
 - Saves: `ms_01_import`, `ms_02_cloak_hood`, `ms_03_shape`.
 - Renders: `renders/s1_shape_clay_sheet.png` (reference, front, three-quarter, side, back).
 
-- Owner's look check: hoses wider and lower, hood more peaked. `s1_05_hoses.py` now arcs
+- Look check: hoses wider and lower, hood more peaked. `s1_05_hoses.py` now arcs
   the hoses out past the cheeks, down to z 0.10 (the shoulder line) and in to the emblem,
   kept thick (radius 0.038), lying closer to the robe. `s1_06_peak.py` draws the hood above
   z 0.62 in towards a tip axis and lifts the top by 0.06 (height 1.05 until the export
@@ -50,7 +50,7 @@ Known for session 2: the back texture is still TRELLIS/Hunyuan scribble (repaint
 the hem where the hood meets the cloak at the back is a little crumpled; a few fragments
 of the old hose joins remain under the hood sides (the remesh cleans these up).
 
-## Session 1, owner's second look (2026-12-04)
+## Session 1, second look (2026-12-04)
 
 - Hoses: out past the cheeks, then down against the sides of the robe (centre about one
   radius in front of the cloth, from ray casts on the body), in front of the hood's lower
@@ -58,7 +58,7 @@ of the old hose joins remain under the hood sides (the remesh cleans these up).
 - Hood: tip kept from the front, back and sides rounded. `s1_06_peak.py` now pinches
   strongly side to side (0.50) and mildly front to back (0.18), near the top only (power
   2.4), tip axis a little forward, lift 0.045 (height 1.036). Re-runs from `HY_prepeak`.
-- Save `ms_06_shape_v3`. Per the owner, no separate check: shown in the session 2 sheet.
+- Save `ms_06_shape_v3`. No separate check: shown in the session 2 sheet.
 
 ## Session 2: parts and surface (2026-12-04)
 

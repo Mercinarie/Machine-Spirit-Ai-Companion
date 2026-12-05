@@ -1,17 +1,8 @@
 /* The body window: everything outside the character and the caption box is see-through.
-   No inline styles anywhere (the CSP is style-src 'self'); JS sets CSSOM properties only. */
+   No inline styles anywhere (the CSP is style-src 'self'); JS sets CSSOM properties only.
+   The colours are the shared theme's (theme.css, loaded first); none are written here. */
 
 :root {
-  --slate-bg: rgb(8, 16, 18);
-  --slate-bg-2: rgb(14, 26, 29);
-  --brass: #b4925a;
-  --brass-dim: #6f5a37;
-  --cyan: #8ef0ff;
-  --cyan-dim: #5fb6c4;
-  --cyan-faint: rgba(142, 240, 255, 0.14);
-  --amber: #ffb04a;
-  --green: #9cf2a0;
-  --red: #ff7a6b;
   /* Where the caption box starts on the character, in model heights above the bust's
      cut-off base (0 = the cut, 1 = top of the hood). The camera is framed so this height
      sits on the box's top edge. Raise it to cover more of the robe; keep it at least
@@ -24,8 +15,6 @@
   --slate-height: 168px;
   --slate-side: 12px;
   --slate-bottom: 8px;
-  --mono: "Cascadia Mono", "Consolas", ui-monospace, monospace;
-  --text: "Segoe UI", system-ui, sans-serif;
 }
 
 html,
@@ -56,6 +45,38 @@ body {
   inset: 0;
   display: block;
 }
+/* The character can be dragged anywhere (the window only takes the mouse over it). */
+.canvas-host { cursor: grab; }
+.canvas-host:active { cursor: grabbing; }
+
+/* --- Resize grips ---------------------------------------------------------------------
+   Brass corner brackets on the slate's dark, shown while the pointer is on the body; red
+   while hovered or held. Dragging one resizes the window, keeping its proportions. */
+.grip {
+  position: absolute;
+  z-index: 4;
+  width: 16px;
+  height: 16px;
+  box-sizing: border-box;
+  border: 0 solid var(--brass);
+  background: color-mix(in srgb, var(--slate-bg) 55%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms ease-out, border-color 120ms;
+}
+.grips-on > .grip {
+  opacity: 0.9;
+  pointer-events: auto;
+}
+.grip:hover,
+.resizing > .grip {
+  border-color: var(--red);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--red) 35%, transparent);
+}
+.grip-tl { left: 0; top: 0; border-left-width: 3px; border-top-width: 3px; cursor: nwse-resize; }
+.grip-tr { right: 0; top: 0; border-right-width: 3px; border-top-width: 3px; cursor: nesw-resize; }
+.grip-bl { left: 0; bottom: 0; border-left-width: 3px; border-bottom-width: 3px; cursor: nesw-resize; }
+.grip-br { right: 0; bottom: 0; border-right-width: 3px; border-bottom-width: 3px; cursor: nwse-resize; }
 
 /* --- The data slate ------------------------------------------------------------------ */
 
@@ -76,13 +97,13 @@ body {
   color: var(--cyan);
   font: 13px/1.38 var(--text);
   background:
-    repeating-linear-gradient(0deg, rgba(142, 240, 255, 0.025) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(0deg, color-mix(in srgb, var(--cyan) 2.5%, transparent) 0 1px, transparent 1px 3px),
     linear-gradient(180deg, var(--slate-bg-2), var(--slate-bg));
   border: 1px solid var(--brass);
   border-radius: 3px;
   box-shadow:
-    inset 0 0 0 1px rgba(0, 0, 0, 0.6),
-    inset 0 0 18px rgba(80, 220, 255, 0.07);
+    inset 0 0 0 1px color-mix(in srgb, var(--shadow) 60%, transparent),
+    inset 0 0 18px color-mix(in srgb, var(--cyan) 7%, transparent);
 }
 
 /* Small brass rivets in the corners. */
@@ -91,7 +112,7 @@ body {
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 35%, #e3c58e, var(--brass-dim));
+  background: radial-gradient(circle at 35% 35%, var(--brass-bright), var(--brass-dim));
 }
 .slate-corner.tl { left: 3px; top: 3px; }
 .slate-corner.tr { right: 3px; top: 3px; }
@@ -103,7 +124,7 @@ body {
   align-items: center;
   gap: 6px;
   padding: 0 4px 4px;
-  border-bottom: 1px solid rgba(180, 146, 90, 0.35);
+  border-bottom: 1px solid color-mix(in srgb, var(--brass) 35%, transparent);
   font: 10.5px/1.2 var(--mono);
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -148,7 +169,7 @@ body {
 .slate-body p { margin: 0 0 4px; }
 .slate-line {
   color: var(--cyan);
-  text-shadow: 0 0 6px rgba(142, 240, 255, 0.35);
+  text-shadow: 0 0 6px color-mix(in srgb, var(--cyan) 35%, transparent);
 }
 .slate-detail {
   color: var(--cyan-dim);
@@ -156,10 +177,22 @@ body {
   white-space: pre-line; /* detail lines are split by a line break */
 }
 .slate-heard {
-  color: #e9fbff;
+  color: var(--cyan-pale);
   font-style: italic;
 }
 .slate-heard.partial { opacity: 0.7; }
+/* His own answer: bone on the dark slate with a hood-red rule, set apart from the cyan of
+   updates and heard words. */
+.slate-reply {
+  color: var(--bone);
+  padding-left: 7px;
+  border-left: 2px solid var(--hood-red);
+  white-space: pre-line;
+  user-select: text;
+}
+.slate[data-mode="reply"] { border-color: var(--brass-bright); }
+.slate[data-mode="reply"] .slate-dot { background: var(--hood-red); box-shadow: 0 0 6px var(--hood-red); }
+.slate[data-mode="reply"] .slate-hint { color: var(--brass); }
 .slate-hint {
   font: 10.5px/1.3 var(--mono);
   color: var(--cyan-dim);
@@ -200,13 +233,13 @@ body {
   padding: 0 9px;
   border: 1px solid var(--brass);
   border-radius: 2px;
-  background: linear-gradient(180deg, rgba(180, 146, 90, 0.22), rgba(180, 146, 90, 0.08));
+  background: linear-gradient(180deg, color-mix(in srgb, var(--brass) 22%, transparent), color-mix(in srgb, var(--brass) 8%, transparent));
   color: var(--cyan);
   font: 600 11.5px var(--text);
   letter-spacing: 0.02em;
   cursor: pointer;
 }
-.slate-btn:hover { background: rgba(180, 146, 90, 0.32); }
+.slate-btn:hover { background: color-mix(in srgb, var(--brass) 32%, transparent); }
 .slate-btn:active { transform: translateY(1px); }
 .slate-btn:focus-visible { outline: 1px solid var(--cyan); outline-offset: 1px; }
 
@@ -219,8 +252,8 @@ body {
   top: 4px;
   padding: 2px 5px;
   font: 10px/1.3 var(--mono);
-  color: #b6ff9c;
-  background: rgba(0, 0, 0, 0.6);
+  color: var(--harness-log);
+  background: color-mix(in srgb, var(--shadow) 60%, transparent);
   pointer-events: none;
   z-index: 5;
 }

@@ -85,3 +85,42 @@ describe("caption logic", () => {
     expect(c.view().mode).toBe("empty");
   });
 });
+
+describe("the brain's answer on the slate", () => {
+  it("keeps the question, streams the answer and Dismiss stops it", () => {
+    const c = new Caption(time);
+    c.onListening(true);
+    c.onHeard("what is seventeen times three", true);
+    c.onListening(false);
+    expect(c.view().hint).toContain("Home Chat");
+    c.onReplyStart("reply-1");
+    let v = c.view();
+    expect(v.mode).toBe("reply");
+    expect(v.heard?.text).toBe("what is seventeen times three");
+    expect(v.reply).toBe("");
+    expect(v.hint).toBe("Consulting the machine…");
+    expect(c.pendingSend).toBe(false);
+    expect(c.dismissAction()).toBe("dismiss");
+    expect(c.dismissId()).toBe("reply-1");
+    c.onReplyDelta("reply-1", "Seventeen times three is");
+    c.onReplyDelta("reply-1", "Seventeen times three is fifty-one.");
+    v = c.view();
+    expect(v.reply).toBe("Seventeen times three is fifty-one.");
+    expect(v.hint).toBeNull();
+    expect(v.meta).toBe("Machine Spirit · answering");
+    c.onReplyEnd("reply-1");
+    expect(c.view().meta).toBe("Machine Spirit");
+  });
+
+  it("a new listen or an update replaces the answer; a stray delta starts one", () => {
+    const c = new Caption(time);
+    c.onReplyDelta("reply-2", "Fifty-one.");
+    expect(c.view().mode).toBe("reply");
+    c.onListening(true);
+    expect(c.view().mode).toBe("voice");
+    c.onReplyStart("reply-3");
+    c.onShow(ann());
+    expect(c.view().mode).toBe("announcement");
+    expect(c.dismissId()).toBe(ann().id);
+  });
+});

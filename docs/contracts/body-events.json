@@ -38,5 +38,8 @@
     ]
   },
   { "type": "hide" },
-  { "type": "side", "side": "left" }
+  { "type": "side", "side": "left" },
+  { "type": "reply_start", "id": "reply-1" },
+  { "type": "reply_delta", "id": "reply-1", "text": "Seventeen times three is fifty-one." },
+  { "type": "reply_end", "id": "reply-1" }
 ]

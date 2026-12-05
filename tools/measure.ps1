@@ -6,8 +6,9 @@
 
 .DESCRIPTION
   Finds the running companion (machine-spirit.exe, not its --guard copy) and every process
-  under it: the body window (msedgewebview2.exe), the voice service (uv.exe, python.exe)
-  and any orca.exe call in flight. For -Seconds it samples every -Interval seconds:
+  under it: the body window (msedgewebview2.exe), the voice service (uv.exe, python.exe),
+  the local model (llama-server.exe, standalone plan milestone 5: it must be gone while
+  gaming) and any orca.exe call in flight. For -Seconds it samples every -Interval seconds:
 
     CPU         % of one core, averaged over the run (process CPU time / wall time)
     Memory      working set and private bytes (average and peak)
@@ -107,6 +108,7 @@ function Get-CompanionTree {
           $g = switch -Regex ($ch.Name) {
             '^msedgewebview2\.exe$' { 'body' }
             '^(uv|python|pythonw)\.exe$' { 'voice' }
+            '^llama-server\.exe$' { 'local' }
             '^orca\.exe$' { 'orca' }
             '^machine-spirit\.exe$' { 'guard' }
             default { 'other' }
@@ -223,7 +225,7 @@ function Get-GpuByPid {
 }
 
 # Network endpoints of companion processes (orca.exe excluded: it is Orca's own program)
-# that reach past this PC: TCP connections to a non-loopback peer, sockets listening on a
+# that reach past the PC: TCP connections to a non-loopback peer, sockets listening on a
 # non-loopback address, and UDP endpoints on a non-loopback address. "Nothing online" means
 # this stays 0.
 function Get-NetCount($pids) {
@@ -408,6 +410,7 @@ switch ($State) {
     Add-Check 'only the core (and its guard) alive' (-not ($groupsSeen.Keys | Where-Object { $_ -notin 'core', 'guard', 'orca' })) ((@($groupsSeen.Keys) | Sort-Object) -join ',')
     Add-Check "core CPU under $($b.cpu)% of one core" ($coreRow.CpuPct -lt $b.cpu) "$($coreRow.CpuPct)%"
     Add-Check "core RAM under $($b.memMB) MB (working set)" ($coreRow.WsAvgMB -lt $b.memMB) "$($coreRow.WsAvgMB) MB"
+    Add-Check 'no local model (llama-server)' (-not $groupsSeen['local']) "$([bool]$groupsSeen['local'])"
     Add-Check '0% GPU engine use' ($total.GpuMax -le 0) "$($total.GpuMax)%"
     Add-Check 'no dedicated GPU memory' ($total.GpuMemMB -le 0) "$($total.GpuMemMB) MB"
     Add-Check 'microphone closed' (-not $micSeen -and -not $micUnknown) "$micSeen"

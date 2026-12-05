@@ -142,7 +142,7 @@ fn parse_line(raw: &str) -> Result<Line, String> {
     })
 }
 
-/// Where the list file may be, best first: the owner's copy in the companion's data
+/// Where the list file may be, best first: the user's copy in the companion's data
 /// folder, next to the program, and `app/src-tauri/resources` of the checkout the program
 /// runs from.
 pub fn candidates(home: &Path) -> Vec<PathBuf> {

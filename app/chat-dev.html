@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Machine Spirit chat harness</title>
+  </head>
+  <body class="harness">
+    <aside class="controls" id="controls">
+      <h1>Chat panel harness</h1>
+      <p class="note">Drives the chat panel with every event the core sends it, with no core. What the panel sends back is logged below. Drag the frame's corner to resize.</p>
+    </aside>
+    <main class="desk">
+      <div class="frame" id="frame"><div id="chat"></div></div>
+    </main>
+    <script type="module" src="/src/chat/dev.ts"></script>
+  </body>
+</html>

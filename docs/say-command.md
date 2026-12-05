@@ -8,7 +8,7 @@ machine-spirit-say [--mood info|done|failed|needs-you] [--item <n>] [--dispatch 
 
 ## When to use it
 
-Use it when you have something worth the owner's attention right now, said your way:
+Use it when you have something worth the user's attention right now, said your way:
 
 - A job you dispatched has finished and you have checked the result: say what came of it.
 - You need a decision: say what the question is about.
@@ -70,14 +70,17 @@ Text after `--` is never read as an option: `machine-spirit-say -- "--force is o
 
 ## Messages the companion sends you
 
-The owner answers the companion only by voice: holding the hotkey (Ctrl+Alt+M) or saying the wake word ("Machine Spirit"). There is no typed reply. What was heard reaches your Home Chat as a person's message, with a marker in front:
+The companion has its own mind now, so most of what the owner says goes to it, not to you. Only what the owner addresses to Orca reaches your Home Chat: a sentence that starts with "tell Orca ..." (spoken or typed), or `/orca ...` typed in the companion's chat panel. With the companion's brain switched off (`[brain] enabled = false`), everything heard comes to you as before. It arrives as a person's message with a marker in front:
 
 | Marker | Meaning |
 |---|---|
 | `[voice] …` | transcribed speech: expect mishearings, and ask if it is unclear |
+| `[typed] …` | typed by the owner in the companion: the words are exactly what was written |
 | `[companion test] …` | a test of the link by a build worker; no reply needed |
 
-Heard speech is sent after a 2-second chance for the owner to cancel.
+A forward is sent after a 2-second chance for the owner to cancel. The companion's answers to the owner never come to your chat.
+
+The say pipe works whether or not the companion uses Orca: any local program may use it. The companion's Orca switch (tray, "Orca: connected" > Auto / On / Off; `[orca] enabled` in `config.toml`) only decides whether it watches Orca's work and forwards to you.
 
 ## "Say something" in the tray
 

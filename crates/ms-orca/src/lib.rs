@@ -1,5 +1,6 @@
 //! Orca link: runs `orca.exe`, watches item and work state, announces changes, and sends
-//! what the owner said to the Home Chat (plan section 3).
+//! what the owner said to the Home Chat (plan section 3). [`Link`] decides whether Orca is
+//! there at all before any of that (standalone plan, section 4: Orca is a plug-in).
 //!
 //! Only these `orca` calls are made:
 //!
@@ -18,10 +19,14 @@ use std::time::Duration;
 use ms_protocol::Announcement;
 use thiserror::Error;
 
+pub mod link;
 pub mod policy;
+pub mod process;
 pub mod rows;
 pub mod runner;
 pub mod sender;
+
+pub use link::{Blocked, Link, LinkConfig, Look, Presence, Step as LinkStep, Switch, SystemLook, locate_orca_exe};
 
 pub use policy::{Held, RecentDone, Snapshot, Step, Update, advance, diff, spoken_title};
 pub use rows::{ItemRow, ItemStatus, LinkRow, WorkRow, WorkState};
@@ -156,6 +161,10 @@ impl Watcher {
 
     pub fn is_unreachable(&self) -> bool {
         self.unreachable
+    }
+
+    pub fn runner(&self) -> &Runner {
+        &self.runner
     }
 
     fn fetch(&self) -> Result<(Vec<ItemRow>, Vec<WorkRow>), OrcaError> {

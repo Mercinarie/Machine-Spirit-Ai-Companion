@@ -3,7 +3,7 @@
 //! Windows 11 puts a new tray icon in the overflow and records it under
 //! `HKCU\Control Panel\NotifyIconSettings\<id>` (with `ExecutablePath`). `IsPromoted = 1`
 //! is what Settings > Taskbar > "Other system tray icons" writes to show it. The tray is the
-//! companion's main control (owner decision), so the core sets it once, and only while the
+//! companion's main control (by design), so the core sets it once, and only while the
 //! value is absent: if the owner hides the icon later, Windows writes 0 and that stays.
 
 use std::path::Path;

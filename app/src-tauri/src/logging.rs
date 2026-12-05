@@ -1,5 +1,6 @@
 //! Logs (plan 2.7): `logs\core.log` plus `core.1.log` .. `core.4.log`, 1 MB each, the
-//! oldest dropped. Debug builds also print to stderr.
+//! oldest dropped. Debug builds also print to stderr. Every line goes through
+//! [`crate::redact`] first, so keys, tokens and passwords are never written.
 
 use std::fs::{File, OpenOptions};
 use std::io::Write;
@@ -87,7 +88,14 @@ impl log::Log for Logger {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis())
             .unwrap_or(0);
-        let line = format!("{ms} {} {:5} {}", self.tag, r.level(), r.args());
+        // Secret-looking words (keys, tokens, passwords) never reach the file.
+        let msg = r.args().to_string();
+        let line = format!(
+            "{ms} {} {:5} {}",
+            self.tag,
+            r.level(),
+            crate::redact::redact(&msg)
+        );
         if self.stderr {
             eprintln!("{line}");
         }

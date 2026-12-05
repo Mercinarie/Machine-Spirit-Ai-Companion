@@ -1,4 +1,5 @@
-//! Starts the Python voice service (`uv run`), exchanges one JSON object per line with it
+//! Starts the Python voice service (`uv run` in a checkout, or the Python bundled with the
+//! installed app), exchanges one JSON object per line with it
 //! over stdin and stdout (plan section 2.4), and kills it.
 //!
 //! What the service guarantees (voice/README.md, "Line protocol as implemented"):
@@ -27,7 +28,7 @@ use std::time::Duration;
 
 pub use ms_protocol::{ListenEnd, VoiceCommand, VoiceEvent};
 
-/// The voice the owner picked (2026-12-04), and the service's own default. The core's
+/// The voice picked by ear (2026-12-04), and the service's own default. The core's
 /// settings default for "voice name"; `VoiceConfig::voice = None` gives the same voice.
 pub const DEFAULT_VOICE: &str = "magos-deep-3";
 
@@ -37,15 +38,21 @@ pub const DEFAULT_WAKE_PHRASE: &str = "Machine Spirit";
 /// The `version` field of `ready` this client was written for.
 pub const SERVICE_PROTOCOL_VERSION: u64 = 1;
 
+/// The bundled interpreter's file name.
+const PYTHON_EXE: &str = if cfg!(windows) { "python.exe" } else { "python3" };
+
 /// How many service log lines are kept for [`VoiceClient::stderr_tail`] and crash reports.
 const STDERR_TAIL_LINES: usize = 40;
 
 /// Where the service lives. Comes from the core's settings.
 #[derive(Debug, Clone)]
 pub struct VoiceConfig {
-    /// The `uv` executable.
+    /// The `uv` executable (a checkout: `uv run` builds and uses `voice/.venv`).
     pub uv: PathBuf,
-    /// The `voice/` project folder.
+    /// The installed app's own Python (`voice-runtime\python.exe`, the voice service's
+    /// packages already in it). When set, it runs the service directly and `uv` is not used.
+    pub python: Option<PathBuf>,
+    /// The `voice/` project folder (the folder that holds `machine_spirit_voice`).
     pub project_dir: PathBuf,
     /// `assets/voice-models/` (the only place models are loaded from).
     pub models_dir: PathBuf,
@@ -63,11 +70,38 @@ impl VoiceConfig {
         let root = root.as_ref();
         Self {
             uv: find_uv(),
+            python: None,
             project_dir: root.join("voice"),
             models_dir: root.join("assets").join("voice-models"),
             voice: None,
             wake_phrase: DEFAULT_WAKE_PHRASE.into(),
         }
+    }
+
+    /// The layout of the installed app (`tools/release.ps1`): `<dir>oice-runtime\python.exe`
+    /// (Python with the service's packages), `<dir>oice\machine_spirit_voice` and
+    /// `<dir>oice-models`.
+    pub fn for_install(dir: impl AsRef<Path>) -> Self {
+        let dir = dir.as_ref();
+        Self {
+            uv: PathBuf::from("uv"),
+            python: Some(dir.join("voice-runtime").join(PYTHON_EXE)),
+            project_dir: dir.join("voice"),
+            models_dir: dir.join("voice-models"),
+            voice: None,
+            wake_phrase: DEFAULT_WAKE_PHRASE.into(),
+        }
+    }
+
+    /// Whether `dir` holds an installed app's voice service (its Python and its package).
+    pub fn is_install(dir: impl AsRef<Path>) -> bool {
+        let dir = dir.as_ref();
+        dir.join("voice-runtime").join(PYTHON_EXE).is_file()
+            && dir
+                .join("voice")
+                .join("machine_spirit_voice")
+                .join("__main__.py")
+                .is_file()
     }
 
     /// The arguments given to `uv`.
@@ -85,6 +119,37 @@ impl VoiceConfig {
             "-m".into(),
             "machine_spirit_voice".into(),
         ];
+        args.extend(self.service_args());
+        args
+    }
+
+    /// The arguments given to the bundled Python. `-E`: no `PYTHON*` variables from the
+    /// user's environment (a stray `PYTHONPATH` or `PYTHONHOME` would load other packages);
+    /// `-s`: no per-user site-packages; `-B`: no `.pyc` files written into the install
+    /// folder (the uninstaller removes only what it put there); `-u`: unbuffered, since
+    /// `-E` also ignores `PYTHONUNBUFFERED`. The working directory is the project folder,
+    /// which `-m` puts first on the import path.
+    pub fn python_args(&self) -> Vec<OsString> {
+        let mut args: Vec<OsString> = ["-E", "-s", "-B", "-u", "-m", "machine_spirit_voice"]
+            .into_iter()
+            .map(OsString::from)
+            .collect();
+        args.extend(self.service_args());
+        args
+    }
+
+    /// The program to start and its arguments: the bundled Python when there is one,
+    /// else `uv run`.
+    pub fn command_line(&self) -> (PathBuf, Vec<OsString>) {
+        match &self.python {
+            Some(p) => (p.clone(), self.python_args()),
+            None => (self.uv.clone(), self.uv_args()),
+        }
+    }
+
+    /// The service's own options: the voice and the wake phrase.
+    fn service_args(&self) -> Vec<OsString> {
+        let mut args: Vec<OsString> = Vec::new();
         if let Some(v) = self.voice.as_deref().filter(|v| !v.trim().is_empty()) {
             args.push("--voice".into());
             args.push(v.into());
@@ -234,10 +299,12 @@ impl VoiceClient {
         let config = VoiceConfig {
             project_dir: plain_path(&config.project_dir),
             models_dir: plain_path(&config.models_dir),
+            python: config.python.as_deref().map(plain_path),
             ..config
         };
-        let mut cmd = Command::new(&config.uv);
-        cmd.args(config.uv_args())
+        let (program, args) = config.command_line();
+        let mut cmd = Command::new(&program);
+        cmd.args(args)
             .current_dir(&config.project_dir)
             .env("MS_VOICE_MODELS", &config.models_dir)
             .env("PYTHONUNBUFFERED", "1")
@@ -255,7 +322,7 @@ impl VoiceClient {
         let mut child = cmd.spawn().map_err(|e| {
             io::Error::new(
                 e.kind(),
-                format!("could not start {}: {e}", config.uv.display()),
+                format!("could not start {}: {e}", program.display()),
             )
         })?;
 
@@ -521,6 +588,7 @@ mod tests {
     fn cfg() -> VoiceConfig {
         VoiceConfig {
             uv: "uv".into(),
+            python: None,
             project_dir: "voice".into(),
             models_dir: "assets/voice-models".into(),
             voice: None,
@@ -558,6 +626,46 @@ mod tests {
         let args = c.uv_args();
         assert_eq!(&args[args.len() - 2..], ["--wake-phrase", "Machine Spirit"]);
         assert_eq!(VoiceConfig::for_repo("C:/repo").wake_phrase, DEFAULT_WAKE_PHRASE);
+    }
+
+    #[test]
+    fn bundled_python_runs_the_service_directly() {
+        let mut c = cfg();
+        let (prog, _) = c.command_line();
+        assert_eq!(prog, Path::new("uv"));
+        c.python = Some("C:/app/voice-runtime/python.exe".into());
+        c.voice = Some("magos".into());
+        let (prog, args) = c.command_line();
+        assert_eq!(prog, Path::new("C:/app/voice-runtime/python.exe"));
+        let args: Vec<String> = args
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            args,
+            [
+                "-E",
+                "-s",
+                "-B",
+                "-u",
+                "-m",
+                "machine_spirit_voice",
+                "--voice",
+                "magos"
+            ]
+        );
+    }
+
+    #[test]
+    fn install_layout() {
+        let c = VoiceConfig::for_install("C:/app");
+        assert_eq!(
+            c.python.as_deref(),
+            Some(Path::new("C:/app").join("voice-runtime").join("python.exe").as_path())
+        );
+        assert_eq!(c.project_dir, Path::new("C:/app").join("voice"));
+        assert_eq!(c.models_dir, Path::new("C:/app").join("voice-models"));
+        assert!(!VoiceConfig::is_install(std::env::temp_dir()));
     }
 
     #[test]

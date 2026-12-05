@@ -553,7 +553,7 @@ impl Probe for WindowsProbe {
 mod tests {
     use super::*;
 
-    /// Times each part of a reading on this PC: `cargo test --release -p ms-gaming
+    /// Times each part of a reading on the PC: `cargo test --release -p ms-gaming
     /// cost_of_a_reading -- --ignored --nocapture`.
     #[test]
     #[ignore = "measurement, not a check"]

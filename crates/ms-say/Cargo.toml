@@ -10,6 +10,9 @@ publish.workspace = true
 name = "machine-spirit-say"
 path = "src/main.rs"
 
+[build-dependencies]
+static_vcruntime = "3"
+
 [dependencies]
 ms-protocol.workspace = true
 serde_json.workspace = true

@@ -1,4 +1,4 @@
-# Session 1, step 6 (owner's look check): a more peaked hood with a pointier tip, like the
+# Session 1, step 6 (look check): a more peaked hood with a pointier tip, like the
 # picture's silhouette. Above PEAK_Z the hood is drawn in towards a tip axis (more the higher
 # it is) and the top is lifted a little. The rim, face and cloak below PEAK_Z do not move.
 import bpy

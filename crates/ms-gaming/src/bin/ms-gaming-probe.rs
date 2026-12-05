@@ -8,7 +8,7 @@
 //! - `--verbose` prints every tick's four signals, not just the changes, and a full-screen
 //!   program on another monitor (which does not count).
 //! - `--for <seconds>` stops after that long and prints the probe's own CPU use.
-//! - `--folders` lists the game folders found on this PC and exits.
+//! - `--folders` lists the game folders found on the PC and exits.
 
 use std::path::PathBuf;
 use std::sync::mpsc;

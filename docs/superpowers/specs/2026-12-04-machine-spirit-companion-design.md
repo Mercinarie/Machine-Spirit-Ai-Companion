@@ -4,11 +4,11 @@ Date: 2026-12-04 · Status: approved and built (the plan and later notes record 
 
 ## Intent
 
-Machine Spirit is the owner's chief-of-staff bot in Orca. It runs workers and tracks jobs as Items. The owner wants it to have a body on the desktop: a small animated 3D tech-priest that **pops up on screen to give progress updates on current jobs**, speaks them, and can be answered by voice. It should feel like a presence beside the owner's work, not another app to check.
+Machine Spirit is a chief-of-staff bot in Orca. It runs workers and tracks jobs as Items. The owner wants it to have a body on the desktop: a small animated 3D tech-priest that **pops up on screen to give progress updates on current jobs**, speaks them, and can be answered by voice. It should feel like a presence beside the user's work, not another app to check.
 
 It is the face and voice of the existing bot. It has **no AI of its own**: Machine Spirit in Orca stays the brain. The companion shows, speaks and listens.
 
-## Goals (owner's words where marked)
+## Goals (quoted words where marked)
 
 1. **Pops up on screen and gives progress updates on current jobs** (owner).
 2. **Stays hidden when gaming** (owner): no window, no sound, no GPU use, no listening.
@@ -55,7 +55,7 @@ The owner picked B. A throwaway test then answered its main risk (an earlier ima
 ### 1. The character
 
 - **Start from the Hunyuan3D-2 mesh** from the test; use the TRELLIS mesh as a reference for body volume and the back.
-- **Clean-up in Blender** (my call: an agent drives the owner's open Blender through the Blender MCP while the owner watches and steps in; the MCP's online generators, Hyper3D Rodin and online Hunyuan, stay off):
+- **Clean-up in Blender** (my call: an agent drives an open Blender through the Blender MCP while the owner watches and steps in; the MCP's online generators, Hyper3D Rodin and online Hunyuan, stay off):
   - fix the side profile and rebuild the back of the hood with a plain red cloth texture;
   - make the **cyan eye** and the **mask vents** separate parts with emissive materials, so they can glow;
   - keep it a bust (head, hood, shoulders, chest emblem); no legs;

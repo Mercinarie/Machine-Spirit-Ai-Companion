@@ -94,7 +94,7 @@ export function listeningPose(blend: number): Pose {
 }
 
 /**
- * Head tilts and small nods while talking, driven by the voice level (owner's note):
+ * Head tilts and small nods while talking, driven by the voice level:
  * nods come on syllable onsets (a fast follower rising above a slow one), and the tilt
  * leans one way per phrase, switching side when a new phrase starts after a pause.
  */

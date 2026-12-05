@@ -1,5 +1,5 @@
 //! The core's state machine (Lane B task 1): desktop or gaming; idle, showing, listening,
-//! sending. Plain Rust with no window code: it takes [`Input`]s with the time and answers
+//! sending, asking the brain (standalone plan, milestone 1). Plain Rust with no window code: it takes [`Input`]s with the time and answers
 //! with [`Effect`]s, which the shell (`shell.rs`) carries out. Every timer is a deadline
 //! the shell waits for with [`Core::next_wake`], so nothing wakes up while nothing is due.
 //!
@@ -12,8 +12,13 @@ use ms_protocol::{
     VoiceCommand, VoiceEvent,
 };
 
+pub use ms_brain::Origin;
+
 use crate::queue::{self, Counts, Pushed, Queue, Timing};
+use crate::redact::redact;
 use crate::say_something::Lines;
+use crate::sentences::Cutter;
+use crate::speech::Pronounce;
 
 /// Announcements kept for the history (plan 2.7: last 20).
 pub const HISTORY_LEN: usize = 20;
@@ -21,7 +26,8 @@ pub const HISTORY_LEN: usize = 20;
 pub const HISTORY_SHOWN: usize = 5;
 /// The body window is destroyed this long after the last pop-up fades.
 pub const BODY_IDLE_MS: u64 = 120_000;
-/// Heard text waits this long for [Dismiss] before it is sent.
+/// Text addressed to Orca (a forward) waits this long for [Dismiss] before it is sent: a
+/// sent message cannot be recalled.
 pub const SEND_DELAY_MS: u64 = 2_000;
 /// After leaving gaming, lines arriving within this time join the roundup (the watcher's
 /// post-game poll takes about a second).
@@ -41,6 +47,17 @@ pub const VOICE_RESTARTS: usize = 3;
 pub const VOICE_RESTART_WINDOW_MS: u64 = 300_000;
 /// Pause before restarting a voice service that died.
 pub const VOICE_RESTART_DELAY_MS: u64 = 1_000;
+/// The "talk key is taken" line waits this long after start, so the gaming detector's
+/// first answer is in and a game running at start holds it for the roundup.
+pub const TALK_KEY_WARN_DELAY_MS: u64 = 5_000;
+/// The chat panel closes after this long without the keyboard and with no answer on show
+/// (a second WebView2 window costs about 80-100 MB while it exists).
+pub const PANEL_IDLE_MS: u64 = 600_000;
+/// What the companion says when the hold-to-talk key could not be registered.
+pub const TALK_KEY_TAKEN: &str =
+    "My talk key is taken by another program. Pick another in settings.";
+/// Keys games rarely use, suggested in the warning and the tray.
+pub const TALK_KEY_SUGGESTIONS: &str = "the key under Esc (Backquote), F9, ScrollLock or Pause";
 
 /// The toggles the owner flips from the menus (persisted in settings).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -124,10 +141,25 @@ pub enum BodyCmd {
     Gone,
 }
 
+/// The chat panel (standalone plan, milestone 3): a second window the owner types in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PanelIn {
+    /// Open it, or bring it forward (tray "Chat", a click on the character).
+    Open,
+    /// The chat key: open it, or close it when it is open.
+    Toggle,
+    /// It went away (the owner closed it, or the window was destroyed).
+    Closed,
+    /// It took (true) or lost (false) the keyboard.
+    Focus(bool),
+    /// The panel's "speak replies" switch: answers to typed questions are spoken too.
+    SpeakReplies(bool),
+}
+
 /// Everything that can happen to the core.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Input {
-    /// From the watcher or the inject file.
+    /// From a plug-in (the Orca watcher) or the inject file.
     Announce(Announcement),
     Gaming(bool),
     Body(BodyCmd),
@@ -138,8 +170,9 @@ pub enum Input {
     },
     /// Push-to-talk hotkey pressed (true) or released (false).
     Hotkey(bool),
-    /// The sender finished; `Err` holds a short reason.
-    SendDone(Result<(), String>),
+    /// A forward is over (`Effect::Forward`); `Err` holds the line to show, worded by the
+    /// plug-in that took it.
+    ForwardDone(Result<(), String>),
     Toggle(Toggle),
     /// Show the last updates (a second start of the program).
     ShowHistory,
@@ -148,14 +181,165 @@ pub enum Input {
     Resume,
     /// Tray left click: pause until resumed, or resume.
     TogglePause,
+    /// The hold-to-talk hotkey could not be registered (another program holds it).
+    TalkKeyTaken {
+        hotkey: String,
+    },
+    /// A question that did not come through the microphone (`--ask`, an inject file, later
+    /// the chat panel). It takes the same route as heard text.
+    Ask {
+        text: String,
+        origin: Origin,
+    },
+    /// The brain's answer to turn `turn`, as it streams in.
+    Reply {
+        turn: u64,
+        reply: Reply,
+    },
+    /// The chat panel.
+    Panel(PanelIn),
+    /// "Forget everything" (tray): the conversation and the carry note are wiped.
+    Forget,
+    /// The answer of the call that works out a "remind me" time ([`Effect::WorkOutWhen`]);
+    /// `None` when it failed.
+    WhenWorkedOut {
+        turn: u64,
+        answer: Option<String>,
+    },
 }
 
-/// What the watcher thread should do.
+/// What the brain sends back during a turn.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Reply {
+    /// A piece of the answer.
+    Delta(String),
+    /// The answer is complete.
+    Done,
+    /// The turn failed; the line says why, in one sentence (shown and spoken).
+    Failed(String),
+    /// Which lane is answering (before its first piece): a local answer carries a small
+    /// "local" mark on the slate, so the owner knows to trust it less. Not spoken.
+    Lane { local: bool },
+}
+
+/// The slate's mark on an answer from the local model.
+pub const LOCAL_MARK: &str = "(local) ";
+
+/// The slate's id for an answer ([Dismiss] sends it back).
+pub fn reply_id(turn: u64) -> String {
+    format!("reply-{turn}")
+}
+
+/// What is forwarded to Orca's Home Chat: the rest of "tell Orca ..." (spoken or typed), or
+/// of `/orca ...` when typed. `None` when the text is not addressed to Orca.
+pub fn addressed_to_orca(text: &str, origin: Origin) -> Option<String> {
+    if origin == Origin::Typed {
+        let t = text.trim_start();
+        if let Some(rest) = t.strip_prefix("/orca")
+            && !rest.starts_with(|c: char| !c.is_whitespace())
+        {
+            return Some(rest.trim().to_owned());
+        }
+    }
+    tell_orca(text)
+}
+
+/// "Tell Orca ...": the rest goes to Orca's Home Chat instead of the brain. `None` when the
+/// text does not start that way.
+pub fn tell_orca(text: &str) -> Option<String> {
+    let t = text.trim_start();
+    let lower = t.to_lowercase();
+    let rest = lower.strip_prefix("tell orca")?;
+    if rest.starts_with(|c: char| c.is_alphanumeric()) {
+        return None; // "tell orcas ..."
+    }
+    let cut = t.len() - rest.len();
+    let rest = t[cut..].trim_start_matches(|c: char| c.is_whitespace() || ",:;.-".contains(c));
+    let rest = rest
+        .strip_prefix("that ")
+        .or_else(|| rest.strip_prefix("That "))
+        .unwrap_or(rest);
+    Some(rest.trim().to_owned())
+}
+
+/// What the slate shows of a streaming answer: complete words only (the last one may still
+/// be arriving), with secrets taken out.
+fn shown_text(raw: &str, done: bool) -> String {
+    let upto = if done {
+        raw
+    } else {
+        match raw.rfind(char::is_whitespace) {
+            Some(i) => &raw[..i],
+            None => "",
+        }
+    };
+    redact(upto.trim()).into_owned()
+}
+
+/// The answer being given or still on screen.
+#[derive(Debug)]
+struct ReplyState {
+    turn: u64,
+    raw: String,
+    shown: String,
+    cutter: Cutter,
+    /// Sentences handed to the voice (a stop is needed to cut them).
+    spoken: u32,
+    /// The answer is complete; the slate holds it until the core hides it.
+    ended: bool,
+    /// Spoken or typed question: answers to typed ones are spoken only when the owner asks.
+    origin: Origin,
+    /// The local model is answering ([`LOCAL_MARK`]).
+    local: bool,
+}
+
+impl ReplyState {
+    /// What the slate shows: the mark, then the words.
+    fn slate(&self, shown: &str) -> String {
+        if self.local && !shown.is_empty() {
+            format!("{LOCAL_MARK}{shown}")
+        } else {
+            shown.to_owned()
+        }
+    }
+}
+
+/// What the plug-ins should do (`plugins/`): nothing of theirs runs while gaming or paused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WatcherCtl {
+pub enum PluginCtl {
     Pause,
-    /// Poll now, then keep polling.
+    /// Look (and poll) now, then carry on.
     Resume,
+}
+
+/// Which lane gave an answer, for the chat panel's status line and the answer's label.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AnswerLane {
+    /// Claude Code on the plan login (through the router).
+    Claude,
+    /// The local model on the PC.
+    Local,
+    /// The rule matcher: no model.
+    Rules,
+}
+
+/// What only the chat panel is told ([`Effect::PanelNote`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PanelNote {
+    /// Answer `id` comes from `lane` (a fallback sends a second one for the same id).
+    Lane { id: String, lane: AnswerLane },
+    /// "Forget everything": the conversation lines go (the updates stay).
+    Forgotten,
+}
+
+/// What the local model may do (standalone plan, milestone 5): it never holds graphics
+/// memory while the owner is gaming or has paused him.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LocalCtl {
+    /// Kill it now if loaded, wait until its process is gone, and let nothing load it.
+    Unload,
+    /// Back on the desktop: a turn that falls to it may load it.
+    Allow,
 }
 
 /// What the shell must do.
@@ -167,16 +351,61 @@ pub enum Effect {
     StartVoice,
     KillVoice,
     Voice(VoiceCommand),
-    /// Hand heard text to the Orca sender.
-    Send {
+    /// Hand text the owner addressed to another program to the plug-ins ("tell Orca ...").
+    /// The shell answers with [`Input::ForwardDone`].
+    Forward {
         text: String,
+        origin: Origin,
     },
-    Watcher(WatcherCtl),
+    /// Start a brain turn (the shell answers with [`Input::Reply`]s for `turn`).
+    Ask {
+        turn: u64,
+        text: String,
+        origin: Origin,
+    },
+    /// Stop a brain turn (barge-in, dismiss, going away): the child process is killed.
+    CancelAsk {
+        turn: u64,
+    },
+    Plugins(PluginCtl),
+    /// Allow or forbid (and kill) the local model.
+    LocalModel(LocalCtl),
     /// Toggles, pause, gaming or the voice warning changed: save settings, update the
     /// tray's check marks, icon and tooltip.
     Status(Status),
     /// The history changed: save `state.json`.
     HistoryChanged,
+    /// Make the chat panel, or bring it forward if it exists.
+    OpenPanel,
+    /// Destroy the chat panel (not hide: its WebView2 goes away with it).
+    ClosePanel,
+    /// A body event the chat panel shows too (announcements, what was heard, answers).
+    /// Sent at once, whether or not the body window is ready.
+    ToPanel(BodyEvent),
+    /// Something only the chat panel shows: which lane gave an answer, or that Forget
+    /// wiped the conversation. Sent whether or not the panel is open (the shell keeps the
+    /// last lane for the panel's status line when it opens).
+    PanelNote(PanelNote),
+    /// A timer or reminder fired: a short system chime (no window, voice or graphics).
+    Chime,
+    /// The timers and reminders changed: save `reminders.json`.
+    RemindersChanged,
+    /// An exchange the rules answered, for the brain's memory (so he knows what he set).
+    Note {
+        said: String,
+        answer: String,
+        origin: Origin,
+    },
+    /// Wipe the conversation and the carry note.
+    Forget,
+    /// The conversation has been quiet: rewrite the carry note (one cheap Claude call).
+    RewriteCarry,
+    /// Work out the time of a "remind me" the rules could not read (one small Claude
+    /// call); the shell answers with [`Input::WhenWorkedOut`].
+    WorkOutWhen {
+        turn: u64,
+        text: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -216,12 +445,18 @@ pub enum Talk {
         manual: bool,
         deadline: u64,
     },
-    /// Heard text waiting [`SEND_DELAY_MS`] for [Dismiss].
+    /// Text to forward, waiting [`SEND_DELAY_MS`] for [Dismiss].
     Pending {
         text: String,
+        origin: Origin,
         send_at: u64,
     },
-    Sending,
+    /// A forward is on its way.
+    Forwarding,
+    /// A brain turn is running (thinking, then answering).
+    Asking {
+        turn: u64,
+    },
 }
 
 /// Restarts allowed in a sliding window.
@@ -260,6 +495,30 @@ pub fn word_count(text: &str) -> usize {
         .count()
 }
 
+/// `a` with secret-looking words replaced (see `redact`), in its text and detail. The
+/// result still fits the length limits.
+fn redacted(mut a: Announcement) -> Announcement {
+    let fit = |s: &str, max: usize| -> String { s.chars().take(max).collect() };
+    if let std::borrow::Cow::Owned(t) = redact(&a.text) {
+        a.text = fit(&t, ms_protocol::MAX_TEXT_CHARS);
+    }
+    if let Some(d) = &a.detail
+        && let std::borrow::Cow::Owned(t) = redact(d)
+    {
+        a.detail = Some(fit(&t, ms_protocol::MAX_DETAIL_CHARS));
+    }
+    a
+}
+
+/// The slate's detail under the talk-key warning (shown, not spoken).
+pub fn talk_key_detail(hotkey: &str) -> String {
+    format!(
+        "Talk key {hotkey} could not be registered: another program holds it, or it is not a key name.\n\
+         To pick another: quit the companion, set hotkey in config.toml (tray: Talk key), start it again.\n\
+         Keys games rarely use: {TALK_KEY_SUGGESTIONS}."
+    )
+}
+
 /// The core.
 #[derive(Debug)]
 pub struct Core {
@@ -286,6 +545,27 @@ pub struct Core {
     roundup_at: Option<u64>,
     pause: Pause,
     say_lines: Lines,
+    /// How words are said (the user's `pronounce.toml`).
+    pronounce: Pronounce,
+    /// The wake phrase, cut from the start of what was heard.
+    wake_phrase: String,
+    /// When the current listen started, for the log's timing.
+    listen_started: Option<u64>,
+    /// The talk-key warning, due at this core time (once per start).
+    talk_key_warn: Option<(u64, String)>,
+    talk_key_warned: bool,
+    /// What the owner says goes to the brain (else to Orca's Home Chat, as before).
+    brain_on: bool,
+    next_turn: u64,
+    reply: Option<ReplyState>,
+    /// The chat panel exists (or is being made).
+    panel_open: bool,
+    /// When the chat panel closes for want of use (set while it does not have the keyboard).
+    panel_close_at: Option<u64>,
+    /// Answers to typed questions are spoken too (the panel's switch).
+    speak_typed: bool,
+    /// Timers, reminders, the rule matcher's state, the carry note's timing (milestone 4).
+    useful: useful::Useful,
 }
 
 impl Core {
@@ -313,7 +593,47 @@ impl Core {
             roundup_at: None,
             pause: Pause::Off,
             say_lines: Lines::built_in(),
+            pronounce: Pronounce::built_in(),
+            wake_phrase: ms_voice_client::DEFAULT_WAKE_PHRASE.into(),
+            listen_started: None,
+            talk_key_warn: None,
+            talk_key_warned: false,
+            brain_on: false,
+            next_turn: 0,
+            reply: None,
+            panel_open: false,
+            panel_close_at: None,
+            speak_typed: false,
+            useful: useful::Useful::default(),
         }
+    }
+
+    /// Answers to typed questions are spoken too (`[chat] speak_replies`).
+    pub fn with_speak_typed(mut self, on: bool) -> Self {
+        self.speak_typed = on;
+        self
+    }
+
+    pub fn panel_open(&self) -> bool {
+        self.panel_open
+    }
+
+    /// Heard text goes to the brain (true) or to Orca's Home Chat (false, the old way).
+    pub fn with_brain(mut self, on: bool) -> Self {
+        self.brain_on = on;
+        self
+    }
+
+    /// How words are said to the voice.
+    pub fn with_pronounce(mut self, p: Pronounce) -> Self {
+        self.pronounce = p;
+        self
+    }
+
+    /// The wake phrase cut from the start of heard text.
+    pub fn with_wake_phrase(mut self, phrase: &str) -> Self {
+        self.wake_phrase = phrase.to_owned();
+        self
     }
 
     /// The lines the tray's "Say something" picks from.
@@ -384,23 +704,25 @@ impl Core {
     /// Restores the history from `state.json` (oldest first).
     pub fn restore_history(&mut self, items: Vec<Announcement>) {
         for a in items {
-            self.remember(a);
+            self.remember(redacted(a));
         }
     }
 
-    /// Effects to run once at start: the voice service and the watcher (unless paused),
+    /// Effects to run once at start: the voice service and the plug-ins (unless paused),
     /// and the tray's state.
     pub fn start(&mut self, _now: u64) -> Vec<Effect> {
         if self.away() {
             return vec![
-                Effect::Watcher(WatcherCtl::Pause),
+                Effect::Plugins(PluginCtl::Pause),
+                Effect::LocalModel(LocalCtl::Unload),
                 Effect::Status(self.status()),
             ];
         }
         self.voice = VoiceLife::Starting;
         vec![
             Effect::StartVoice,
-            Effect::Watcher(WatcherCtl::Resume),
+            Effect::Plugins(PluginCtl::Resume),
+            Effect::LocalModel(LocalCtl::Allow),
             Effect::Status(self.status()),
         ]
     }
@@ -503,6 +825,9 @@ impl Core {
         at(self.hide_at);
         at(self.roundup_at);
         at(self.voice_restart_at);
+        at(self.talk_key_warn.as_ref().map(|(t, _)| *t));
+        at(self.panel_close_at);
+        at(self.useful_wake());
         if let Pause::Until(t) = self.pause {
             at(Some(t));
         }
@@ -555,7 +880,7 @@ impl Core {
                     };
                 }
             }
-            Input::SendDone(result) => self.on_send_done(result, now, fx),
+            Input::ForwardDone(result) => self.on_forward_done(result, now, fx),
             Input::Toggle(t) => self.on_toggle(t, now, fx),
             Input::ShowHistory => self.show_history(fx, now),
             Input::Pause(kind) => {
@@ -583,11 +908,26 @@ impl Core {
                 };
                 self.set_pause(next, now, fx);
             }
+            Input::Ask { text, origin } => self.on_ask(text, origin, now, fx),
+            Input::Reply { turn, reply } => self.on_reply(turn, reply, now, fx),
+            Input::Panel(p) => self.on_panel(p, now, fx),
+            Input::Forget => self.on_forget(now, fx),
+            Input::WhenWorkedOut { turn, answer } => self.on_when_worked_out(turn, answer, now, fx),
+            Input::TalkKeyTaken { hotkey } => {
+                // Once per start, and through the queue (so gaming or a pause holds it
+                // for the roundup, and mute sends it to the history).
+                if !self.talk_key_warned {
+                    self.talk_key_warned = true;
+                    self.talk_key_warn = Some((now + TALK_KEY_WARN_DELAY_MS, hotkey));
+                }
+            }
         }
     }
 
-    /// A new announcement from any source.
+    /// A new announcement from any source. Secrets are taken out first, so they are never
+    /// shown, spoken or kept in the history.
     fn announce(&mut self, a: Announcement, now: u64, fx: &mut Vec<Effect>) {
+        let a = redacted(a);
         if self.toggles.mute {
             self.remember(a);
             fx.push(Effect::HistoryChanged);
@@ -612,6 +952,7 @@ impl Core {
             && self.roundup_at.is_none()
             && self.popup.is_none()
             && self.talk == Talk::Idle
+            && self.reply.is_none()
     }
 
     fn try_show(&mut self, now: u64, fx: &mut Vec<Effect>) {
@@ -659,6 +1000,7 @@ impl Core {
         });
         self.last_popup_at = Some(now);
         self.hide_at = None;
+        self.useful.last_said = Some(a.text.clone());
         if !self.toggles.text_only {
             self.speak(&a.id, &a.text, fx);
         }
@@ -672,26 +1014,37 @@ impl Core {
         );
     }
 
+    /// Speaks a line as the voice should say it (pronunciation list, numbers as words);
+    /// the slate keeps the line as written.
     fn speak(&mut self, id: &str, text: &str, fx: &mut Vec<Effect>) {
+        let text = self.pronounce.speakable(&redact(text));
         if self.voice == VoiceLife::Ready {
             fx.push(Effect::Voice(VoiceCommand::Speak {
                 id: id.to_owned(),
-                text: text.to_owned(),
+                text,
             }));
         } else {
-            self.pending_speak = Some((id.to_owned(), text.to_owned()));
+            self.pending_speak = Some((id.to_owned(), text));
         }
     }
 
     fn stop_speaking(&mut self, fx: &mut Vec<Effect>) {
         self.pending_speak = None;
-        if self.speaking && self.voice == VoiceLife::Ready {
+        // An answer's sentences may be queued in the voice service before the first starts.
+        let queued = self
+            .reply
+            .as_mut()
+            .map_or(0, |r| std::mem::take(&mut r.spoken));
+        if (self.speaking || queued > 0) && self.voice == VoiceLife::Ready {
             fx.push(Effect::Voice(VoiceCommand::Stop));
         }
     }
 
     /// Sends an event to the body, creating the window first if needed.
     fn emit(&mut self, ev: BodyEvent, now: u64, fx: &mut Vec<Effect>) {
+        if self.mirror(&ev, fx) && self.panel_close_at.is_some() {
+            self.panel_close_at = Some(now + PANEL_IDLE_MS);
+        }
         self.destroy_at = None;
         match self.body {
             BodyLife::Ready => fx.push(Effect::Emit(ev)),
@@ -709,6 +1062,7 @@ impl Core {
 
     /// Like [`Core::emit`], but never makes a window just for it (hide, glow, level).
     fn emit_if_present(&mut self, ev: BodyEvent, fx: &mut Vec<Effect>) {
+        self.mirror(&ev, fx);
         match self.body {
             BodyLife::Ready => fx.push(Effect::Emit(ev)),
             BodyLife::Starting { .. } => self.outbox.push(ev),
@@ -760,6 +1114,13 @@ impl Core {
                     log::info!("send cancelled by dismiss");
                     self.talk = Talk::Idle;
                 }
+                if self.reply.as_ref().is_some_and(|r| reply_id(r.turn) == id) {
+                    log::info!("answer dismissed");
+                    self.cancel_turn(fx);
+                    self.stop_speaking(fx);
+                    self.reply = None;
+                    self.hide_at = None;
+                }
                 if self.popup.as_ref().is_some_and(|p| p.id == id) {
                     self.stop_speaking(fx);
                     if let Some(p) = self.popup.as_mut() {
@@ -777,10 +1138,15 @@ impl Core {
                     }
                 }
             }
-            BodyCmd::OpenHistory => self.show_history(fx, now),
+            // A click on the character opens the chat panel, which shows the last updates
+            // in line with the conversation (standalone plan, section 5).
+            BodyCmd::OpenHistory => self.open_panel(fx),
             BodyCmd::Hidden => {
                 self.popup = None;
                 self.hide_at = None;
+                if self.reply.as_ref().is_some_and(|r| r.ended) {
+                    self.reply = None;
+                }
             }
             BodyCmd::Gone => {
                 log::warn!("body window went away by itself");
@@ -798,14 +1164,18 @@ impl Core {
         }
         match self.talk {
             Talk::Idle | Talk::Pending { .. } => {}
+            // Barge-in: the answer stops and he listens.
+            Talk::Asking { .. } => self.cancel_turn(fx),
             // Key repeat of the hotkey, or a second press while already listening.
-            Talk::Listening { .. } | Talk::Sending => return,
+            Talk::Listening { .. } | Talk::Forwarding => return,
         }
         self.stop_speaking(fx);
+        self.reply = None;
         self.talk = Talk::Listening {
             manual,
             deadline: now + if manual { 60_000 } else { HEAR_TIMEOUT_MS },
         };
+        self.listen_started = Some(now);
         self.hide_at = None;
         let end = if manual {
             ListenEnd::Manual
@@ -846,23 +1216,34 @@ impl Core {
             }
             VoiceEvent::SpeakStart { .. } => {
                 self.speaking = true;
+                // A finished answer stays up while it is still being spoken.
+                if self.reply.as_ref().is_some_and(|r| r.ended) {
+                    self.hide_at = None;
+                }
                 self.emit_if_present(BodyEvent::SpeakStart, fx);
             }
             VoiceEvent::SpeakEnd { .. } => {
                 self.speaking = false;
+                if self.reply.as_ref().is_some_and(|r| r.ended) {
+                    self.hide_at = Some(now + self.hold_ms);
+                }
                 self.emit_if_present(BodyEvent::SpeakEnd, fx);
             }
             VoiceEvent::Level { rms } => self.emit_if_present(BodyEvent::Level { rms }, fx),
             VoiceEvent::Wake => {
                 // One line per wake, so false wakes can be counted from core.log.
                 log::info!("wake word heard");
-                if !self.away() && self.talk == Talk::Idle {
-                    // The service records until silence by itself.
+                if !self.away() && matches!(self.talk, Talk::Idle | Talk::Asking { .. }) {
+                    // The service records until silence by itself. A running answer stops
+                    // (barge-in).
+                    self.cancel_turn(fx);
                     self.stop_speaking(fx);
+                    self.reply = None;
                     self.talk = Talk::Listening {
                         manual: false,
                         deadline: now + HEAR_TIMEOUT_MS,
                     };
+                    self.listen_started = Some(now);
                     self.hide_at = None;
                     self.emit(BodyEvent::Listening { on: true }, now, fx);
                 }
@@ -877,26 +1258,36 @@ impl Core {
                     log::warn!("heard text with no listen going on; ignored");
                     return;
                 }
-                self.emit_if_present(
-                    BodyEvent::Heard {
-                        text: text.clone(),
-                        is_final,
-                    },
-                    fx,
-                );
+                // Without the wake name ("Machine Spirit, ..."), and with secrets taken out
+                // of what the slate shows.
+                let text = crate::heard::strip_wake_name(&text, &self.wake_phrase);
+                if !text.is_empty() {
+                    self.emit_if_present(
+                        BodyEvent::Heard {
+                            text: redact(&text).into_owned(),
+                            is_final,
+                        },
+                        fx,
+                    );
+                }
                 if !is_final {
                     return;
                 }
                 self.emit_if_present(BodyEvent::Listening { on: false }, fx);
-                let text = text.trim().to_owned();
-                if word_count(&text) < 2 {
-                    log::info!("heard {:?}: too short to send", text);
+                // Never what was said, word for word: its size and how long it took.
+                let words = word_count(&text);
+                let took = self.listen_started.take().map(|t| now.saturating_sub(t));
+                log::info!(
+                    "heard {words} words ({} chars) {} ms after listening started{}",
+                    text.chars().count(),
+                    took.map_or_else(|| "?".to_owned(), |t| t.to_string()),
+                    if words < 2 { ": too short to send" } else { "" }
+                );
+                // One word is too short to send, unless it is a control ("stop", "mute").
+                if words < 2 && crate::rules::match_rule(&text).is_none() {
                     self.end_talk(now, fx);
                 } else {
-                    self.talk = Talk::Pending {
-                        text,
-                        send_at: now + SEND_DELAY_MS,
-                    };
+                    self.route(text, Origin::Voice, now, fx);
                 }
             }
             VoiceEvent::Error { code, detail } => {
@@ -915,6 +1306,10 @@ impl Core {
     fn on_voice_exit(&mut self, crashed: bool, now: u64, fx: &mut Vec<Effect>) {
         self.voice = VoiceLife::Off;
         self.speaking = false;
+        // A finished answer waiting for the voice to end would otherwise stay up for ever.
+        if self.reply.as_ref().is_some_and(|r| r.ended) && self.hide_at.is_none() {
+            self.hide_at = Some(now + self.hold_ms);
+        }
         if matches!(self.talk, Talk::Listening { .. }) {
             self.emit_if_present(BodyEvent::Listening { on: false }, fx);
             self.end_talk(now, fx);
@@ -932,8 +1327,8 @@ impl Core {
         }
     }
 
-    fn on_send_done(&mut self, result: Result<(), String>, now: u64, fx: &mut Vec<Effect>) {
-        if self.talk == Talk::Sending {
+    fn on_forward_done(&mut self, result: Result<(), String>, now: u64, fx: &mut Vec<Effect>) {
+        if self.talk == Talk::Forwarding {
             self.talk = Talk::Idle;
         }
         match result {
@@ -942,15 +1337,11 @@ impl Core {
                     self.hide_at = Some(now + AFTER_TALK_HIDE_MS);
                 }
             }
-            Err(e) => {
-                log::warn!("send failed: {e}");
+            Err(line) => {
+                log::warn!("forward failed: {line}");
                 if !self.away() && !self.toggles.mute {
                     // The owner just acted, so this one skips the queue and the rate limit.
-                    let a = self.system(
-                        Mood::Failed,
-                        "The message did not reach the Home Chat.",
-                        now,
-                    );
+                    let a = self.system(Mood::Failed, &line, now);
                     self.remember(a.clone());
                     fx.push(Effect::HistoryChanged);
                     self.show(a, now, fx);
@@ -1033,15 +1424,21 @@ impl Core {
         }
     }
 
-    /// Gaming or paused: destroy the window, kill the voice service, stop the watcher.
+    /// Gaming or paused: destroy the window, kill the voice service and the local model,
+    /// pause the plug-ins.
     fn go_away(&mut self, fx: &mut Vec<Effect>) {
         self.popup = None;
         self.roundup_at = None;
         self.pending_speak = None;
         self.speaking = false;
+        // A brain turn stops at once (its child process is killed).
+        self.cancel_turn(fx);
+        self.reply = None;
+        // Nothing of his stays on screen: the chat panel goes with the body.
+        self.close_panel(fx);
         match self.talk {
             // A send already running finishes; nothing new starts.
-            Talk::Sending => {}
+            Talk::Forwarding => {}
             _ => self.talk = Talk::Idle,
         }
         self.destroy_body(fx);
@@ -1050,17 +1447,21 @@ impl Core {
             fx.push(Effect::KillVoice);
             self.voice = VoiceLife::Off;
         }
-        fx.push(Effect::Watcher(WatcherCtl::Pause));
+        // No graphics memory held in a game: killed now, and nothing may load it until
+        // he is back on the desktop.
+        fx.push(Effect::LocalModel(LocalCtl::Unload));
+        fx.push(Effect::Plugins(PluginCtl::Pause));
     }
 
-    /// Back on the desktop: voice service, watcher, and one roundup of what queued.
+    /// Back on the desktop: voice service, plug-ins, and one roundup of what queued.
     fn come_back(&mut self, now: u64, fx: &mut Vec<Effect>) {
         self.roundup_at = Some(now + ROUNDUP_GRACE_MS);
         if !self.voice_given_up && self.voice == VoiceLife::Off {
             self.voice = VoiceLife::Starting;
             fx.push(Effect::StartVoice);
         }
-        fx.push(Effect::Watcher(WatcherCtl::Resume));
+        fx.push(Effect::LocalModel(LocalCtl::Allow));
+        fx.push(Effect::Plugins(PluginCtl::Resume));
     }
 
     fn roundup(&mut self, now: u64, fx: &mut Vec<Effect>) {
@@ -1091,6 +1492,311 @@ impl Core {
                 self.show(r, now, fx);
             }
         }
+    }
+
+    // ---- the brain (standalone plan, milestone 1) ----
+
+    /// Where finished heard (or typed) text goes: "tell Orca ..." (or `/orca ...` typed) is
+    /// forwarded to the Home Chat after the usual 2-second cancel window (a sent message
+    /// cannot be recalled); anything else to the brain at once (an answer can be stopped at
+    /// any moment). With the brain off, everything is forwarded as before.
+    fn route(&mut self, text: String, origin: Origin, now: u64, fx: &mut Vec<Effect>) {
+        // Timers, reminders, the time and the spoken controls: answered at once, no model.
+        if self.try_rule(&text, origin, now, fx) {
+            return;
+        }
+        let orca = addressed_to_orca(&text, origin);
+        match orca {
+            Some(rest) if word_count(&rest) == 0 => {
+                log::info!("\"tell Orca\" with nothing after it; ignored");
+                self.end_talk(now, fx);
+            }
+            Some(rest) => {
+                log::info!("addressed to Orca: forwarding to the Home Chat");
+                self.talk = Talk::Pending {
+                    text: rest,
+                    origin,
+                    send_at: now + SEND_DELAY_MS,
+                };
+            }
+            None if self.brain_on => self.ask(text, origin, now, fx),
+            None => {
+                self.talk = Talk::Pending {
+                    text,
+                    origin,
+                    send_at: now + SEND_DELAY_MS,
+                };
+            }
+        }
+    }
+
+    /// A question that did not come through the microphone.
+    fn on_ask(&mut self, text: String, origin: Origin, now: u64, fx: &mut Vec<Effect>) {
+        let text = text.trim().to_owned();
+        if self.away() {
+            log::info!("question while away; ignored");
+            return;
+        }
+        if word_count(&text) == 0 {
+            return;
+        }
+        match self.talk {
+            Talk::Listening { .. } | Talk::Forwarding => {
+                log::info!("question while listening or sending; ignored");
+                return;
+            }
+            Talk::Asking { .. } => self.cancel_turn(fx),
+            Talk::Pending { .. } | Talk::Idle => {}
+        }
+        self.stop_speaking(fx);
+        self.reply = None;
+        log::info!(
+            "{} question: {} words ({} chars)",
+            origin.as_str(),
+            word_count(&text),
+            text.chars().count()
+        );
+        // The slate shows the question as it shows heard words.
+        self.emit(
+            BodyEvent::Heard {
+                text: redact(&text).into_owned(),
+                is_final: true,
+            },
+            now,
+            fx,
+        );
+        self.talk = Talk::Idle;
+        self.route(text, origin, now, fx);
+    }
+
+    fn ask(&mut self, text: String, origin: Origin, now: u64, fx: &mut Vec<Effect>) {
+        self.next_turn += 1;
+        let turn = self.next_turn;
+        self.talk = Talk::Asking { turn };
+        self.hide_at = None;
+        self.reply = Some(ReplyState {
+            turn,
+            raw: String::new(),
+            shown: String::new(),
+            cutter: Cutter::new(),
+            spoken: 0,
+            ended: false,
+            origin,
+            local: false,
+        });
+        fx.push(Effect::Ask { turn, text, origin });
+        self.emit(BodyEvent::ReplyStart { id: reply_id(turn) }, now, fx);
+    }
+
+    /// Stops the running brain turn, if any.
+    fn cancel_turn(&mut self, fx: &mut Vec<Effect>) {
+        if let Talk::Asking { turn } = self.talk {
+            log::info!("brain turn {turn} cancelled");
+            fx.push(Effect::CancelAsk { turn });
+            self.talk = Talk::Idle;
+        }
+    }
+
+    fn on_reply(&mut self, turn: u64, reply: Reply, now: u64, fx: &mut Vec<Effect>) {
+        let live = self.talk == Talk::Asking { turn }
+            && self
+                .reply
+                .as_ref()
+                .is_some_and(|r| r.turn == turn && !r.ended);
+        if !live {
+            log::debug!("a reply for turn {turn}, which is over; ignored");
+            return;
+        }
+        let id = reply_id(turn);
+        match reply {
+            Reply::Delta(piece) => {
+                let r = self.reply.as_mut().expect("live reply");
+                r.raw.push_str(&piece);
+                let sentences = r.cutter.push(&piece);
+                let shown = shown_text(&r.raw, false);
+                let changed = shown != r.shown;
+                if changed {
+                    r.shown = shown.clone();
+                }
+                if changed {
+                    let text = r.slate(&shown);
+                    self.emit(BodyEvent::ReplyDelta { id, text }, now, fx);
+                }
+                for s in sentences {
+                    self.speak_reply(turn, &s, fx);
+                }
+            }
+            Reply::Done => {
+                let r = self.reply.as_mut().expect("live reply");
+                r.ended = true;
+                let rest = r.cutter.finish();
+                let shown = shown_text(&r.raw, true);
+                let changed = shown != r.shown;
+                r.shown = shown.clone();
+                let text = r.slate(&shown);
+                self.talk = Talk::Idle;
+                if changed {
+                    self.emit(
+                        BodyEvent::ReplyDelta {
+                            id: id.clone(),
+                            text,
+                        },
+                        now,
+                        fx,
+                    );
+                }
+                if let Some(s) = rest {
+                    self.speak_reply(turn, &s, fx);
+                }
+                self.useful.last_said = self.reply.as_ref().map(|r| r.shown.clone());
+                self.after_exchange(now);
+                self.emit(BodyEvent::ReplyEnd { id }, now, fx);
+                self.hold_reply(now);
+            }
+            Reply::Failed(line) => {
+                self.talk = Talk::Idle;
+                let r = self.reply.as_mut().expect("live reply");
+                if r.raw.trim().is_empty() {
+                    // Nothing was said: the failure is the answer, in one line.
+                    self.reply = None;
+                    self.emit(BodyEvent::ReplyEnd { id }, now, fx);
+                    if !self.away() {
+                        let a = self.system(Mood::Failed, &line, now);
+                        self.remember(a.clone());
+                        fx.push(Effect::HistoryChanged);
+                        self.show(a, now, fx);
+                    }
+                } else {
+                    // Keep what was said and add a short note; no second voice.
+                    r.ended = true;
+                    let note = if r.local {
+                        "(local thought broke off)"
+                    } else {
+                        "(my link to Claude broke off)"
+                    };
+                    let text = r.slate(&format!("{} … {note}", r.shown));
+                    r.shown = text.clone();
+                    self.emit(
+                        BodyEvent::ReplyDelta {
+                            id: id.clone(),
+                            text,
+                        },
+                        now,
+                        fx,
+                    );
+                    self.emit(BodyEvent::ReplyEnd { id }, now, fx);
+                    self.hold_reply(now);
+                }
+            }
+            Reply::Lane { local } => {
+                let r = self.reply.as_mut().expect("live reply");
+                r.local = local;
+                fx.push(Effect::PanelNote(PanelNote::Lane {
+                    id,
+                    lane: if local {
+                        AnswerLane::Local
+                    } else {
+                        AnswerLane::Claude
+                    },
+                }));
+            }
+        }
+    }
+
+    /// A finished answer stays on the slate while it is spoken, then for the hold.
+    fn hold_reply(&mut self, now: u64) {
+        self.hide_at = if self.speaking {
+            None // the voice's speak_end starts the hold
+        } else {
+            Some(now + self.hold_ms)
+        };
+    }
+
+    /// One sentence of the answer to the voice, as the voice should say it.
+    fn speak_reply(&mut self, turn: u64, sentence: &str, fx: &mut Vec<Effect>) {
+        if self.toggles.mute || self.toggles.text_only || self.voice != VoiceLife::Ready {
+            return;
+        }
+        let Some(r) = self.reply.as_mut() else { return };
+        if r.origin == Origin::Typed && !self.speak_typed {
+            return; // typed questions get text answers unless the owner asks for speech
+        }
+        r.spoken += 1;
+        let id = format!("{}-{}", reply_id(turn), r.spoken);
+        let text = self.pronounce.speakable(&redact(sentence));
+        fx.push(Effect::Voice(VoiceCommand::Speak { id, text }));
+    }
+
+    // ---- the chat panel (standalone plan, milestone 3) ----
+
+    fn on_panel(&mut self, p: PanelIn, now: u64, fx: &mut Vec<Effect>) {
+        match p {
+            PanelIn::Open => self.open_panel(fx),
+            PanelIn::Toggle if self.panel_open => self.close_panel(fx),
+            PanelIn::Toggle => self.open_panel(fx),
+            PanelIn::Closed => {
+                if self.panel_open {
+                    log::info!("chat panel closed");
+                }
+                self.panel_open = false;
+                self.panel_close_at = None;
+            }
+            PanelIn::Focus(true) => self.panel_close_at = None,
+            PanelIn::Focus(false) => {
+                if self.panel_open {
+                    self.panel_close_at = Some(now + PANEL_IDLE_MS);
+                }
+            }
+            PanelIn::SpeakReplies(on) => {
+                self.speak_typed = on;
+                // Turned off while a typed answer is being spoken: it stops.
+                if !on
+                    && self
+                        .reply
+                        .as_ref()
+                        .is_some_and(|r| r.origin == Origin::Typed)
+                {
+                    self.stop_speaking(fx);
+                }
+            }
+        }
+    }
+
+    fn open_panel(&mut self, fx: &mut Vec<Effect>) {
+        if self.away() {
+            log::info!("chat panel asked for while away; not opened");
+            return;
+        }
+        self.panel_open = true;
+        self.panel_close_at = None;
+        fx.push(Effect::OpenPanel);
+    }
+
+    fn close_panel(&mut self, fx: &mut Vec<Effect>) {
+        if self.panel_open {
+            fx.push(Effect::ClosePanel);
+        }
+        self.panel_open = false;
+        self.panel_close_at = None;
+    }
+
+    /// Hands the panel the body events it shows. True if one was sent.
+    fn mirror(&mut self, ev: &BodyEvent, fx: &mut Vec<Effect>) -> bool {
+        if !self.panel_open {
+            return false;
+        }
+        let shown = matches!(
+            ev,
+            BodyEvent::Show { .. }
+                | BodyEvent::Heard { is_final: true, .. }
+                | BodyEvent::ReplyStart { .. }
+                | BodyEvent::ReplyDelta { .. }
+                | BodyEvent::ReplyEnd { .. }
+        );
+        if shown {
+            fx.push(Effect::ToPanel(ev.clone()));
+        }
+        shown
     }
 
     /// Runs every timer due at `now`, then starts the next pop-up if one may show, then
@@ -1127,18 +1833,32 @@ impl Core {
                 self.emit_if_present(BodyEvent::Listening { on: false }, fx);
                 self.end_talk(now, fx);
             }
-            Talk::Pending { text, send_at } if now >= send_at => {
-                self.talk = Talk::Sending;
-                fx.push(Effect::Send { text });
+            Talk::Pending {
+                text,
+                origin,
+                send_at,
+            } if now >= send_at => {
+                self.talk = Talk::Forwarding;
+                fx.push(Effect::Forward { text, origin });
             }
             _ => {}
         }
         if self.hide_at.is_some_and(|t| now >= t) {
             self.hide_at = None;
+            if self.reply.as_ref().is_some_and(|r| r.ended) {
+                self.reply = None;
+            }
             self.emit_if_present(BodyEvent::Hide, fx);
         }
         if self.roundup_at.is_some_and(|t| now >= t) {
             self.roundup(now, fx);
+        }
+        if self.talk_key_warn.as_ref().is_some_and(|(t, _)| now >= *t)
+            && let Some((_, hotkey)) = self.talk_key_warn.take()
+        {
+            let mut a = self.system(Mood::NeedsYou, TALK_KEY_TAKEN, now);
+            a.detail = Some(talk_key_detail(&hotkey));
+            self.announce(a, now, fx);
         }
         if self.voice_restart_at.is_some_and(|t| now >= t) {
             self.voice_restart_at = None;
@@ -1147,13 +1867,26 @@ impl Core {
                 fx.push(Effect::StartVoice);
             }
         }
+        if self.panel_close_at.is_some_and(|t| now >= t) {
+            if self.reply.is_some() {
+                // An answer is still coming or on show: wait for it.
+                self.panel_close_at = Some(now + PANEL_IDLE_MS);
+            } else {
+                log::info!("chat panel unused for 10 minutes; closing it");
+                self.close_panel(fx);
+            }
+        }
         if matches!(self.pause, Pause::Until(t) if now >= t) {
             log::info!("the hour's pause is over");
             self.set_pause(Pause::Off, now, fx);
         }
+        self.useful_due(now, fx);
         self.try_show(now, fx);
 
-        let busy = self.popup.is_some() || self.talk != Talk::Idle || self.hide_at.is_some();
+        let busy = self.popup.is_some()
+            || self.talk != Talk::Idle
+            || self.hide_at.is_some()
+            || self.reply.is_some();
         if busy || self.body == BodyLife::Absent {
             self.destroy_at = None;
         } else if self.destroy_at.is_none() {
@@ -1168,3 +1901,4 @@ impl Core {
 
 #[cfg(test)]
 mod tests;
+mod useful;

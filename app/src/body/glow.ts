@@ -1,4 +1,4 @@
-// Eye and vent glow (plan Lane A task 4, owner's glow notes). Pure numbers: the scene
+// Eye and vent glow (plan Lane A task 4, glow notes). Pure numbers: the scene
 // applies them to the Eye/Vents materials, or to sprites on the stand-in.
 //
 // - At rest: a bright cyan eye, the brightest thing on the character, with a halo and a

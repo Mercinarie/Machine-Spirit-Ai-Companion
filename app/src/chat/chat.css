@@ -1,0 +1,265 @@
+/* The chat panel: the slate's dark, brass edges, his hood's red for the title bar and the
+   send button, bone for his answers. Colours come only from theme.css. No inline styles
+   (the CSP is style-src 'self'). */
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--slate-bg);
+  color: var(--bone);
+  font: 13px/1.45 var(--text);
+  overflow: hidden;
+}
+
+#chat {
+  height: 100%;
+}
+
+.chat {
+  height: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--brass);
+  background:
+    repeating-linear-gradient(0deg, color-mix(in srgb, var(--cyan) 2%, transparent) 0 1px, transparent 1px 3px),
+    linear-gradient(180deg, var(--slate-bg-2), var(--slate-bg));
+}
+
+/* --- Title bar: drag it to move the panel ---------------------------------------------- */
+.chat-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 4px 0 10px;
+  background: linear-gradient(180deg, var(--hood-red), var(--hood-red-deep));
+  border-bottom: 1px solid var(--brass);
+  color: var(--bone);
+  cursor: grab;
+  user-select: none;
+}
+.chat-bar:active { cursor: grabbing; }
+.chat-sigil {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, var(--brass-bright), var(--brass-dim));
+  box-shadow: 0 0 0 1px var(--hood-shadow);
+}
+.chat-title {
+  flex: 1;
+  font: 600 11.5px/1 var(--mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.chat-icon {
+  flex: none;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--bone);
+  font: 13px/1 var(--text);
+  cursor: pointer;
+}
+.chat-icon:hover { border-color: var(--brass); background: color-mix(in srgb, var(--hood-shadow) 60%, transparent); }
+.chat-icon:focus-visible { outline: 1px solid var(--brass-bright); }
+
+/* --- Status line --------------------------------------------------------------------- */
+.chat-status {
+  flex: none;
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+  padding: 4px 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--brass) 35%, transparent);
+  font: 10.5px/1.3 var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--brass);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.chat-state { color: var(--cyan-dim); overflow: hidden; text-overflow: ellipsis; }
+
+/* --- The conversation ----------------------------------------------------------------- */
+.chat-log {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 8px 10px 4px;
+  list-style: none;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--brass-dim) transparent;
+}
+.chat-empty {
+  color: var(--brass-dim);
+  font: 12px/1.4 var(--mono);
+  text-align: center;
+  padding-top: 40%;
+}
+.chat-line {
+  margin: 0 0 10px;
+  user-select: text;
+}
+.chat-meta {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  font: 9.5px/1.4 var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--brass-dim);
+}
+.chat-body p { margin: 0 0 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-body p:last-child { margin-bottom: 0; }
+.chat-body ul { margin: 2px 0 4px; padding-left: 18px; }
+.chat-body li { margin: 0 0 2px; }
+.chat-body code,
+.chat-body pre {
+  font: 12px/1.4 var(--mono);
+  color: var(--brass-bright);
+  background: color-mix(in srgb, var(--shadow) 45%, transparent);
+  border-radius: 2px;
+}
+.chat-body code { padding: 0 3px; }
+.chat-body pre { margin: 4px 0; padding: 6px 8px; overflow-x: auto; white-space: pre; }
+.chat-body strong { color: var(--brass-bright); font-weight: 600; }
+
+/* What the owner said: on the right, in the slate's pale cyan, edged in brass. */
+.chat-owner { margin-left: 18%; }
+.chat-owner .chat-body {
+  padding: 5px 8px;
+  color: var(--cyan-pale);
+  background: color-mix(in srgb, var(--brass) 12%, transparent);
+  border-right: 2px solid var(--brass);
+  border-radius: 2px 0 0 2px;
+}
+.chat-owner.to-orca .chat-body { border-right-color: var(--cyan-dim); }
+
+/* His answer: bone with the hood-red rule, as on the slate. */
+.chat-spirit { margin-right: 6%; }
+.chat-spirit .chat-body {
+  padding: 1px 0 1px 9px;
+  border-left: 2px solid var(--hood-red);
+  color: var(--bone);
+}
+.chat-spirit.live .chat-body { border-left-color: var(--red); }
+.chat-cursor {
+  display: inline-block;
+  margin-left: 2px;
+  color: var(--cyan);
+  font: 10.5px/1 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.chat-cursor::after {
+  content: "▍";
+  animation: chat-blink 1s steps(2, jump-none) infinite;
+}
+@keyframes chat-blink {
+  50% { opacity: 0.2; }
+}
+
+/* Past updates in line: small, in the slate's live cyan, with the mood's colour. */
+.chat-update .chat-body {
+  padding: 1px 0 1px 8px;
+  border-left: 2px solid var(--cyan-dim);
+  color: var(--cyan);
+  font-size: 12px;
+}
+.chat-update[data-mood="done"] .chat-body { border-left-color: var(--green); }
+.chat-update[data-mood="failed"] .chat-body { border-left-color: var(--amber); }
+.chat-update[data-mood="needs-you"] .chat-body { border-left-color: var(--red); }
+.chat-detail { color: var(--cyan-dim); font-size: 11.5px; }
+
+/* --- Input --------------------------------------------------------------------------- */
+.chat-form {
+  flex: none;
+  display: flex;
+  gap: 6px;
+  align-items: stretch;
+  padding: 8px 10px 4px;
+  border-top: 1px solid color-mix(in srgb, var(--brass) 35%, transparent);
+}
+.chat-text {
+  flex: 1;
+  min-height: 38px;
+  max-height: 140px;
+  resize: vertical;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border: 1px solid var(--brass-dim);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--shadow) 40%, transparent);
+  color: var(--cyan-pale);
+  font: 13px/1.4 var(--text);
+  caret-color: var(--cyan);
+}
+.chat-text::placeholder { color: var(--brass-dim); }
+.chat-text:focus { outline: none; border-color: var(--brass); }
+.chat-send,
+.chat-stop {
+  flex: none;
+  min-width: 64px;
+  padding: 0 12px;
+  border: 1px solid var(--brass);
+  border-radius: 2px;
+  font: 600 12px var(--text);
+  letter-spacing: 0.03em;
+  cursor: pointer;
+}
+.chat-send {
+  background: linear-gradient(180deg, var(--hood-red), var(--hood-red-deep));
+  color: var(--bone);
+}
+.chat-send:hover { border-color: var(--brass-bright); }
+.chat-stop {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--amber) 30%, transparent), color-mix(in srgb, var(--amber) 12%, transparent));
+  color: var(--amber);
+  border-color: var(--amber);
+}
+.chat-send:active,
+.chat-stop:active { transform: translateY(1px); }
+.chat-send:focus-visible,
+.chat-stop:focus-visible { outline: 1px solid var(--brass-bright); outline-offset: 1px; }
+
+.chat-foot {
+  flex: none;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 10px 7px;
+  font: 10.5px/1.4 var(--mono);
+  color: var(--brass-dim);
+  white-space: nowrap;
+}
+.chat-speak-label { color: var(--brass); cursor: pointer; }
+.chat-speak { accent-color: var(--hood-red); vertical-align: -2px; margin: 0 2px 0 0; }
+.chat-hint { overflow: hidden; text-overflow: ellipsis; }
+
+[hidden] { display: none !important; }
+
+/* chat-dev.html only: the panel in a frame on a desk, with controls beside it. */
+body.harness {
+  display: flex;
+  background: var(--harness-bg);
+  color: var(--harness-text);
+  font: 13px system-ui, sans-serif;
+  overflow: auto;
+}
+.harness .controls { width: 300px; flex: none; padding: 10px; box-sizing: border-box; }
+.harness .controls h1 { font-size: 16px; margin: 0 0 4px; }
+.harness .controls .note { margin: 0 0 8px; color: var(--harness-muted); font-size: 12px; }
+.harness .controls fieldset { border: 1px solid var(--harness-line); margin: 0 0 8px; padding: 6px; display: flex; flex-wrap: wrap; gap: 4px; }
+.harness .controls legend { color: var(--harness-muted); font-size: 11px; }
+.harness .controls button { font-size: 12px; padding: 3px 7px; }
+.harness .log { margin: 0; padding: 0 0 0 18px; font: 11px/1.4 ui-monospace, monospace; color: var(--harness-log); max-height: 260px; overflow-y: auto; }
+.harness .desk { flex: 1; padding: 20px; }
+.harness .frame { width: 380px; height: 560px; resize: both; overflow: hidden; outline: 1px dashed color-mix(in srgb, var(--harness-frame) 50%, transparent); }

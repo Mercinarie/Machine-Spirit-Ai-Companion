@@ -1,0 +1,56 @@
+/* The companion's one theme: yellow (brass and amber), red (his hood) and dark (the data
+   slate), shared by every window: the body, the chat panel, and later the settings and
+   setup windows (standalone plan, section 5). This is the only stylesheet allowed to hold
+   a colour; every other one uses these names (src/theme.test.ts fails the build
+   otherwise). Mix shades with color-mix(in srgb, var(--brass) 30%, transparent). */
+
+:root {
+  /* Dark: the slate's background, top and bottom of its gradient. */
+  --slate-bg: rgb(8, 16, 18);
+  --slate-bg-2: rgb(14, 26, 29);
+  /* Plain black, for inset shadows and dimming only. */
+  --shadow: rgb(0, 0, 0);
+
+  /* Yellow (brass): borders, buttons, headings. The bright one is the rivets' highlight
+     and a border that stands out. */
+  --brass: #b4925a;
+  --brass-dim: #6f5a37;
+  --brass-bright: #e3c58e;
+  /* Yellow (amber): warnings, "failed, look at it". */
+  --amber: #ffb04a;
+
+  /* Red (his hood, from the tray icon): title bars, accents, the send button. */
+  --hood-red: #9a1f17;
+  --hood-red-deep: #5c100c;
+  --hood-shadow: #3a0806;
+  /* Red (alert): needs you, failures, the listening mark. */
+  --red: #ff7a6b;
+  /* Bone (the skull on the icon): light text on red, and his own answers. */
+  --bone: #ecdcae;
+
+  /* Done. */
+  --green: #9cf2a0;
+
+  /* Eye glow: the "live" colour (listening, words arriving, updates on the slate). */
+  --cyan: #8ef0ff;
+  --cyan-dim: #5fb6c4;
+  --cyan-faint: color-mix(in srgb, var(--cyan) 14%, transparent);
+  /* What the owner said, on the slate. */
+  --cyan-pale: #e9fbff;
+
+  /* Type. */
+  --mono: "Cascadia Mono", "Consolas", ui-monospace, monospace;
+  --text: "Segoe UI", system-ui, sans-serif;
+
+  /* Dev harness pages only (dev.html, chat-dev.html): a neutral desk around the windows. */
+  --harness-bg: #1d1f24;
+  --harness-text: #dddddd;
+  --harness-muted: #999999;
+  --harness-line: #444444;
+  --harness-log: #b6ff9c;
+  --harness-light: #f4f4f0;
+  --harness-dark: #0d0f12;
+  --harness-check-a: #c9ccd2;
+  --harness-check-b: #8c9099;
+  --harness-frame: rgb(255, 0, 200);
+}
